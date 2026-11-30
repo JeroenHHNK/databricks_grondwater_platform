@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Export the results for the Streamlit app
 # MAGIC
@@ -29,7 +33,7 @@
 
 # COMMAND ----------
 
-dbutils.widgets.dropdown("data_basis", "unvalidated", ["unvalidated", "validated"], "Results of")
+dbutils.widgets.dropdown("data_basis", "validated", ["unvalidated", "validated"], "Results of")
 dbutils.widgets.text("output_catalog", "waterkeringbeheer_prd", "Output catalog")
 dbutils.widgets.text("output_schema", "jvanruitenbeek", "Output schema")
 dbutils.widgets.text("model_types", "", "Model types to export (comma-separated; blank = model_settings.toml)")
