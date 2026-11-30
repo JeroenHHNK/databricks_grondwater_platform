@@ -75,10 +75,6 @@ SOURCE_TABLE = "gold_prd.hl_grondwaterpeilmeting.meting"
 
 OUTPUT_CATALOG = "waterkeringbeheer_prd"
 OUTPUT_SCHEMA = "jvanruitenbeek"
-MANIFEST_TABLE = f"{OUTPUT_CATALOG}.{OUTPUT_SCHEMA}.pastas_series_manifest"
-METRICS_TABLE = f"{OUTPUT_CATALOG}.{OUTPUT_SCHEMA}.pastas_fit_metrics"
-CHECKS_TABLE = f"{OUTPUT_CATALOG}.{OUTPUT_SCHEMA}.pastas_model_checks"
-
 # --- validated vs. unvalidated: two identical sets of outputs -----------------
 #
 # The pipeline trains on either the raw source (`unvalidated`) or on the hours a human
@@ -110,6 +106,8 @@ TABLE_KINDS = (
     "shape_uncertainty",  # explore: Hessian vs bootstrap shape SE and family, per tail
     "return_level_ci",   # explore: GEV level with its 95% bootstrap band, per tail x T
     "family_choice",     # the family a person picked per model and tail (from git)
+    "model_selection",   # stage 2: per series x model type the stamp, runaway check and the pick
+    "model_choice",      # the model a person picked per series, overruling the pick (from git)
 )
 
 
@@ -154,16 +152,6 @@ def forcing_volume_path(station: int | str, base: str | None = None) -> str:
     from tarso_pipeline.forcing import forcing_file
 
     return forcing_file(base or FORCING_VOLUME_DIR, station)
-
-
-def model_dir_for(series_name: str, base: str | None = None) -> str:
-    """One folder per series under the models volume."""
-    from tarso_pipeline.naming import sanitize_name
-
-    safe = sanitize_name(series_name)
-    if not safe:
-        raise ValueError(f"series_name sanitises to nothing: {series_name!r}")
-    return f"{base or MODEL_VOLUME_BASE}/{safe}"
 
 
 # --- run folder layout ------------------------------------------------------
@@ -231,7 +219,8 @@ def artefact_dir(run_directory: str, kind: str) -> str:
 #       pooled_extremes/      <series>_{dry,wet}.csv
 #       used_extremes/        used_extremes_<series>.csv
 #       return_plots_fitted/  <series>_return_periods.png
-#       qq_plots/             <series>_qq_{min,max}.png
+#       qq_plots/             <series>_qq.png
+#       threshold_plots/      <series>_threshold.png      (GPD shape / T=1000 per threshold)
 #       confidence_plots/     <series>_return_level.png   (explore_shape_and_uncertainty)
 #       shape_uncertainty.csv, return_level_ci.csv          (explore_shape_and_uncertainty)
 #       evt_selection.csv
@@ -243,6 +232,7 @@ POOLED_EXTREMES_DIR = "pooled_extremes"
 USED_EXTREMES_DIR = "used_extremes"
 RETURN_PLOTS_DIR = "return_plots_fitted"
 QQ_PLOTS_DIR = "qq_plots"
+THRESHOLD_PLOTS_DIR = "threshold_plots"
 CONFIDENCE_PLOTS_DIR = "confidence_plots"
 
 EXTREMES_DIRS = (
@@ -251,6 +241,7 @@ EXTREMES_DIRS = (
     USED_EXTREMES_DIR,
     RETURN_PLOTS_DIR,
     QQ_PLOTS_DIR,
+    THRESHOLD_PLOTS_DIR,
     CONFIDENCE_PLOTS_DIR,
 )
 
@@ -272,7 +263,3 @@ def extremes_summary_file(run_directory: str) -> str:
     run_name = run_directory.rsplit("/", 1)[-1]
     return f"{run_directory}/{run_name}_extremes_summary.csv"
 
-# Provenance for the bias correction applied to the IMPREX forcing. It lives
-# beside the member files and is copied into each run folder, so the numbers
-# never travel without the record of how the forcing was corrected.
-BIAS_LOG_FILE = "bias_correction_run_log.json"

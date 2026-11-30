@@ -116,10 +116,6 @@ class Coverage:
         return self.forcing_end >= self.head_end
 
     @property
-    def covers_calibration(self) -> bool:
-        return self.covers_start and self.covers_end
-
-    @property
     def warmup_ok(self) -> bool:
         return self.available_warmup_days >= self.requested_warmup_days
 

@@ -1,3 +1,6 @@
+# The central app (../app.py) and the test runner use the root ../pyproject.toml and
+# ../uv.lock; keep these dependencies in step with it. This file also marks the project
+# root for the notebooks, which find their folder by walking up to it.
 [project]
 name = "wv2030-boxplots"
 version = "0.1.0"
@@ -25,3 +28,7 @@ dependencies = [
 
 [tool.uv]
 package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

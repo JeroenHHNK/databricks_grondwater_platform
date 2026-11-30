@@ -195,40 +195,6 @@ def write_export(frame: pd.DataFrame, path: str | Path) -> Path:
     return path
 
 
-def read_export(path: str | Path, station: int | None = None) -> pd.DataFrame:
-    """Read a hand-off CSV back, returning what ``fetch_daily`` would have.
-
-    ``station`` filters to one station when the file holds several. Raises if the
-    file is not an export of this pipeline, rather than silently merging rubbish
-    into the table.
-    """
-    raw = pd.read_csv(path)
-    missing = [column for column in OUTPUT_COLUMNS if column not in raw.columns]
-    if missing:
-        raise ValueError(
-            f"{path} is not a KNMI export: missing column(s) {missing}. "
-            f"Expected {list(OUTPUT_COLUMNS)}, found {list(raw.columns)}"
-        )
-
-    out = pd.DataFrame(
-        {
-            "station": pd.to_numeric(raw["station"], errors="coerce").astype("Int64"),
-            "date": pd.to_datetime(raw["date"], errors="coerce"),
-            "precipitation_mm": pd.to_numeric(
-                raw["precipitation_mm"], errors="coerce"
-            ).astype("float64"),
-            "makkink_mm": pd.to_numeric(raw["makkink_mm"], errors="coerce").astype("float64"),
-        }
-    )
-    out = out[out["date"].notna() & out["station"].notna()]
-    if station is not None:
-        out = out[out["station"] == station]
-    out = out.sort_values(["station", "date"]).drop_duplicates(
-        subset=["station", "date"], keep="last"
-    )
-    return out.reset_index(drop=True)[list(OUTPUT_COLUMNS)]
-
-
 def fetch_daily(
     window: FetchWindow,
     station: int = DEFAULT_STATION,

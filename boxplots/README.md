@@ -7,6 +7,43 @@ onderhouden we zelf in `input_data/`. Waterveiligheid 2030, Pilaar 3 – Analyse
 
 Welke Databricks-tabellen en -kolommen we gebruiken, en hoe: [DATA_CATALOG.md](DATA_CATALOG.md).
 
+## Hoe het in elkaar zit
+
+Alle commando's hieronder draaien vanuit `boxplots/` in de omgeving van de
+repo-root (`uv run --project ..`): de centrale app en de tests gebruiken één
+`pyproject.toml` en `uv.lock`, in de root.
+
+
+Een dwarsprofiel in de app is een stapeling van vier lagen. Elke laag heeft
+een eigen bron:
+
+| laag | wat je ziet | bron | bestand / tabel |
+|---|---|---|---|
+| **grondopbouw** | de grondlagen onder de dijk | D-Stability-model | `input_data/D-Stability/<sleutel>.stix` (`stix_verwerker.py`) |
+| **dijkgeometrie** | het maaiveld langs het profiel | inmeting of DAM-invoer | `input_data/dwarsprofielen/<sleutel>.csv` (`x,y`) |
+| **peilbuizen** | elke filter op zijn plek en diepte, met bovenkant en filter | eigen inmeting of Databricks, gekoppeld aan een meetlocatie | `input_data/config.csv` (één rij per filter), `input_data/profielen.csv` (één rij per profiel) |
+| **stijghoogtes** | de gemeten stijghoogte per peilbuis, gemiddeld en over de tijd, plus de freatische lijn | Databricks `gold_prd.hl_grondwaterpeilmeting`, live of uit de export | `databricks_reeksen.py`, terugval `input_data/databricks_export/` |
+
+Daarbij komen:
+
+- **Randvoorwaarden:** neerslag en buitenwaterstand uit `input_data/tijdreeksen/`, en het boezempeil en het teenslootpeil uit `projecten.csv` / `profielen.csv`.
+- **Herhalingstijden:** van de Pastas-modellen van de peilbuizen (driehoek omhoog = nat, omlaag = droog; T=10 en 100). Ze komen uit de Pastas-pipeline, zie [`../pastas/README.md`](../pastas/README.md), en verschijnen alleen voor peilbuizen met een gekoppelde meetreeks en een Pastas-model.
+
+`modules/profiel.py` voegt de lagen samen; `analyse.py` en `plotten.py`
+tekenen de profielplot en de tijdreeks. `workbook_lader.py` leest de invoer en
+doet de invoercontrole; die controle draait in de app, in `maak_plots.py` en
+in `nieuw_dwarsprofiel.py` op dezelfde manier.
+
+### Welke data je nodig hebt (kort)
+
+| niveau | nodig | waar het vandaan komt |
+|---|---|---|
+| project | naam, buitenwaterstand, offset maatgevend boezempeil | zelf, in `projecten.csv` |
+| dwarsprofiel | stix, geometrie (`x,y`), profiellijn in RD (begin = x 0), teenslootpeil | D-Stability, inmeting/DAM, kaart, peilbesluit |
+| peilbuis | naam (put + filter), diepteniveau (`hoofd`/`A`/`B`) | meetplan; de rest (RD, filters, bovenkant, zone, koppeling) leiden de scripts af uit Databricks of je inmeting |
+
+De volledige tabel met eenheden staat hieronder bij [Wat je nodig hebt](#wat-je-nodig-hebt).
+
 ## Een nieuw dwarsprofiel toevoegen
 
 Kort: verzamel de [ingrediënten](#wat-je-nodig-hebt), laat
@@ -73,14 +110,14 @@ flowchart TD
    lokaal pull.
 2. **Kijken wat er op de lijn ligt**:
    ```bash
-   uv run python notebooks/nieuw_dwarsprofiel.py --zoek --lijn 119552.533,518899.343,119465.158,518927.784
+   uv run --project .. python notebooks/nieuw_dwarsprofiel.py --zoek --lijn 119552.533,518899.343,119465.158,518927.784
    ```
    Elke meetreeks binnen 25 m van de lijn, met x langs het profiel, afstand tot
    de lijn, filters en bovenkant. Kies welke peilbuizen meedoen en op welk
    diepteniveau. `HB16-PB1` heet bij ons `HB16PB01`.
 3. **Proefdraaien** (schrijft niets):
    ```bash
-   uv run python notebooks/nieuw_dwarsprofiel.py --project Heerhugowaard \
+   uv run --project .. python notebooks/nieuw_dwarsprofiel.py --project Heerhugowaard \
        --stix pad/HH0068+30_DWP003.stix --geometrie pad/geometrie.csv \
        --lijn 119552.533,518899.343,119465.158,518927.784 --teensloot -3.7 \
        --hoofd B18PB02,HB16PB01,HB17PB01,B19PB02 --diep-a B18PB01,B19PB01
@@ -91,13 +128,13 @@ flowchart TD
 4. **Schrijven**: dezelfde regel met `--schrijf`. Een `fout` blokkeert dat.
    `--vervang` vervangt een bestaand profiel en houdt de `DD_`-kolommen van
    peilbuizen die er al stonden.
-5. **Koppelen**: `uv run python notebooks/bouw_koppeltabel_ld_dd.py --vul-config`.
+5. **Koppelen**: `uv run --project .. python notebooks/bouw_koppeltabel_ld_dd.py --vul-config`.
    Vult `DD_meetlocatie_id` waar de koppeling eenduidig is. `twijfelachtig` en
    `meerdere kandidaten` beoordeel je zelf in `controle/koppeltabel_LD_DD.csv`.
    Let op: het script kan ook statussen in andere projecten bijwerken als
    `meetreeksen.csv` nieuwer is. Bekijk de diff voor je commit.
-6. **Controleren**: `uv run python notebooks/maak_plots.py --project <project> --strict`
-   en `uv run streamlit run app.py`.
+6. **Controleren**: `uv run --project .. python notebooks/maak_plots.py --project <project> --strict`
+   en de app (zie [De app](#de-app)).
 7. **Commit en push**: `config.csv`, `profielen.csv`, stix, geometrie en
    `controle/koppeltabel_LD_DD.csv`.
 8. **Stijghoogtes** (Databricks): pull de Git folder, draai
@@ -117,6 +154,26 @@ Dezelfde bestanden, zelf ingevuld:
    in hetzelfde profiel krijgen dezelfde sleutel met `LD_diepte_niveau` `A`
    of `B`. Bij een nieuw project eerst een rij in `projecten.csv`.
 4. Daarna stap 5 tot en met 8 van route 1.
+
+### Een bestaand dwarsprofiel bijwerken
+
+Wat er verandert, bepaalt de route. Na elke wijziging gelden dezelfde
+controles: draai `maak_plots.py --project <project> --strict`, bekijk het
+profiel in de app, en commit en push.
+
+| wat verandert | doe dit |
+|---|---|
+| **nieuwe stijghoogtes** (gewoon de tijd die verstrijkt) | niets, als live ophalen aan staat. Anders: in Databricks `db_notebook_exporteer_stijghoogtes` draaien, `input_data/databricks_export/` committen en pushen, en de app opnieuw deployen |
+| **peilbuis erbij of eraf** | een nieuwe put staat pas op het platform na `db_notebook_exporteer_meetreeksen` (Databricks, commit, push, lokaal pull). Draai dan `nieuw_dwarsprofiel.py` met de nieuwe lijst peilbuizen en `--vervang --schrijf`: dat herschrijft de rijen van het profiel en houdt de `DD_`-kolommen van de peilbuizen die er al stonden. Daarna `bouw_koppeltabel_ld_dd.py --vul-config`. Met de hand mag ook: een rij in `config.csv` toevoegen of verwijderen |
+| **nieuwe inmeting** (bovenkant, filters) | `nieuw_dwarsprofiel.py … --inmeting inmeting.csv --vervang --schrijf`, of de `LD_bk_peilbuis` / `LD_bk_filter` / `LD_ok_filter` in `config.csv` met de hand aanpassen |
+| **nieuw D-Stability-model** | vervang `D-Stability/<sleutel>.stix`. Klopt de x-oorsprong niet met de geometrie, dan meldt de controle een afwijking; zet `stix_offset_x` in `profielen.csv` |
+| **nieuwe dijkgeometrie** | vervang `dwarsprofielen/<sleutel>.csv` (`x,y`, x = 0 op het beginpunt van de profiellijn). Controleer of de x van de peilbuizen nog binnen de geometrie ligt |
+| **profiellijn of teenslootpeil** | pas de rij in `profielen.csv` aan. Vul bij oude profielen de profiellijn aan: dan controleert het script ook of de x van elke peilbuis klopt met zijn RD-ligging |
+| **koppeling met Databricks klopt niet** (verkeerde reeks) | zet `DD_meetlocatie_id`, en zo nodig `DD_meetreeks_id`, met de hand in `config.csv`, en leg de reden vast in `opmerking` in `profielen.csv` |
+| **sleutel hernoemen** | hernoem de stix en de geometrie, en pas `LD_cross_section_key` in `config.csv` en `cross_section_key` in `profielen.csv` aan. Links met `?profiel=<oude sleutel>` werken daarna niet meer |
+
+Verwijder je een profiel, haal dan de rijen uit `config.csv` en
+`profielen.csv` weg, samen met de stix en de geometrie.
 
 ### Regels
 
@@ -182,7 +239,12 @@ Uit het toevoegen van Heerhugowaard (2026):
 
 ## Stijghoogtes
 
-De app haalt de stijghoogtes **bij elke nieuwe sessie** live op uit het SQL
+**Stand 2026-11-30:** live staat nog uit (de warehouse-resource en de
+`GRANT`s ontbreken), dus de app toont de export. Die is van 2026-11-04 en heeft
+alleen de peilbuizen die toen in `config.csv` stonden; draai
+`db_notebook_exporteer_stijghoogtes` om hem bij te werken.
+
+Met live aan haalt de app de stijghoogtes **bij elke nieuwe sessie** op uit het SQL
 warehouse: wie de app opent of herlaadt, ziet de laatste metingen. Binnen een
 sessie blijven ze staan; de knop *Ververs stijghoogtes* haalt ze opnieuw op. Het
 bijschrift zegt waar ze vandaan komen en tot welke datum ze lopen.
@@ -230,38 +292,51 @@ De oude werkboeken kenden `x_coordinaten_dwarsprofiel` (nu `LD_x_profiel`),
 
 ## De app
 
+De Boxplots zijn een onderdeel van de **centrale app** in de repo-root
+(`../app.py`): de eerste pagina, *Boxplots → Dwarsprofielen*. Starten, vanuit de
+repo-root:
+
 ```bash
 uv sync
-uv run streamlit run app.py
+uv run streamlit run app.py                 # de centrale app, met alle onderdelen
+uv run streamlit run boxplots/app.py        # alleen de Boxplots
 ```
 
 De landingspagina is een kaart met alle dwarsprofielen, met een kleur per
 project. Grijs betekent geen stijghoogtes. Een klik op een marker (of het
 zoekveld eronder) opent het profiel. De URL `?profiel=BE_0072` linkt direct naar
 een profiel. In de profielplot en de tijdreeks heeft elke peilbuis dezelfde kleur.
+In de centrale app tekent het profiel ook de herhalingstijden van de Pastas-modellen
+(`platform_app/herhalingstijden.py`) en linkt het naar *Peilbuizen* en *Refresh data*.
 
-**Databricks App.** `app.yaml` start `streamlit run app.py`. Databricks
-installeert de pakketten met `uv` uit `pyproject.toml` en `uv.lock`;
-`requirements.txt` is voor pip. De runtime heeft (vermoedelijk) Python 3.11,
-dus `requires-python` moet 3.11 toelaten. Na een wijziging in `pyproject.toml`:
-`uv lock` en `uv.lock` meecommitten.
+**Databricks App.** `../app.yaml` start `streamlit run app.py` in de root.
+Databricks installeert de pakketten met `uv` uit de root-`pyproject.toml` en
+`uv.lock`, op Python 3.11. Heeft de Boxplots-code een nieuw pakket nodig, zet
+het dan in beide `pyproject.toml`'s en draai `uv lock` in de root.
 
-- Deploy: *Compute → Apps → de app → Deploy*. Bron: de Git folder (de map met
-  `app.yaml`), branch `development`. Fouten staan in de tab *Logs*.
+- Deploy: *Compute → Apps → de app → Deploy*. Bron: de root van de Git folder,
+  branch `development`. Fouten staan in de tab *Logs*.
 - Inloggen gaat met het Entra ID-account van de workspace. Dat stelt Databricks
   in, niet de app. Wie de app mag openen staat bij *Permissions* (`CAN USE`).
 
 ## Structuur
 
 ```
-app.py                     de Streamlit-app
-app.yaml                   hoe Databricks de app start (en welk warehouse)
+app.py                     de Boxplots-pagina (ook los te starten)
 DATA_CATALOG.md            welke Databricks-tabellen en -kolommen we gebruiken
+pyproject.toml             de pakketten van dit onderdeel; markeert ook de map voor de notebooks
 modules/                   de verwerking (gedeeld door app en notebooks)
+    paths.py               alle paden en Unity Catalog-namen
     workbook_lader.py      leest de invoer en doet de invoercontrole
-    databricks_live.py     de live queries op het SQL warehouse
+    profiel.py             één profiel: invoer + meetreeksen -> twee Plotly-figuren
+    stix_verwerker.py      de grondopbouw uit de .stix
+    analyse.py, plotten.py de freatische lijn, de profielplot en de tijdreeks
+    data_lader.py          neerslag en buitenwaterstand
+    kaart_generator.py     de overzichtskaart
     databricks_reeksen.py  per peilbuis één meetreeks; live of uit de export
-notebooks/
+    databricks_live.py     de live queries op het SQL warehouse
+    platform_match.py      peilbuisnamen normaliseren, voor de koppeling met Databricks
+notebooks/                 zie notebooks/README.md
     db_notebook_exporteer_meetreeksen.py    Databricks: alle meetreeksen, voor de koppeling
     db_notebook_exporteer_stijghoogtes.py   Databricks: stijghoogtes als export (terugval)
     nieuw_dwarsprofiel.py                   lokaal: een dwarsprofiel uit de ingrediënten
@@ -277,7 +352,8 @@ input_data/
     tijdreeksen/           met de hand: neerslag (Berkhout), buitenwaterstand Markermeer
     databricks_export/     gegenereerd door de db_notebooks
     controle/              gegenereerd door de controlescripts
-docs/                      achtergrond over het Databricks-platform
+tests/                     invoercontrole; draait mee in ../scripts/run_tests.py
+(../docs/                 achtergrond over het Databricks-platform, gedeeld met de andere projecten)
 ```
 
 ## Wat deze repository doet

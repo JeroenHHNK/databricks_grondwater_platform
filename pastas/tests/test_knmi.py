@@ -9,9 +9,9 @@ from tarso_pipeline.knmi import (
     fetch_daily,
     parse_daily_csv,
     plan_window,
-    read_export,
     write_export,
 )
+from tarso_pipeline.io import load_forcing
 
 # A trimmed copy of a real response: banner comments, the station line, the
 # variable descriptions, then the '# STN,...' header and padded data rows.
@@ -181,11 +181,14 @@ def test_fetch_returns_the_parsed_frame():
 # --- export / import hand-off ----------------------------------------------
 
 
-def test_export_round_trips_through_csv(tmp_path):
+def test_export_round_trips_through_the_pipeline_reader(tmp_path):
+    # The fit reads the committed file with load_forcing, one column at a time.
     original = parse_daily_csv(RESPONSE)
     path = write_export(original, tmp_path / "knmi.csv")
-    restored = read_export(path)
-    pd.testing.assert_frame_equal(original, restored)
+    for column in ("precipitation_mm", "makkink_mm"):
+        restored = load_forcing(path, column)
+        assert restored.tolist() == original[column].tolist()
+        assert list(restored.index) == list(pd.to_datetime(original["date"]))
 
 
 def test_export_creates_missing_parent_directories(tmp_path):
@@ -202,22 +205,7 @@ def test_export_writes_iso_dates(tmp_path):
 
 def test_export_preserves_missing_values_as_empty(tmp_path):
     frame = parse_daily_csv(RESPONSE + "  249,20200104,     ,    8\n")
-    restored = read_export(write_export(frame, tmp_path / "knmi.csv"))
+    restored = pd.read_csv(write_export(frame, tmp_path / "knmi.csv"), parse_dates=["date"])
     row = restored[restored["date"] == pd.Timestamp("2020-01-04")].iloc[0]
     assert pd.isna(row["precipitation_mm"])
     assert row["makkink_mm"] == 0.8
-
-
-def test_read_export_can_filter_to_one_station(tmp_path):
-    frame = parse_daily_csv(RESPONSE + "  235,20200101,   10,    2\n")
-    path = write_export(frame, tmp_path / "knmi.csv")
-    assert read_export(path)["station"].nunique() == 2
-    only_235 = read_export(path, station=235)
-    assert only_235["station"].tolist() == [235]
-
-
-def test_read_export_rejects_a_file_that_is_not_an_export(tmp_path):
-    path = tmp_path / "wrong.csv"
-    path.write_text("date,rainfall\n2020-01-01,5\n")
-    with pytest.raises(ValueError, match="not a KNMI export"):
-        read_export(path)
