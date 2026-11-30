@@ -378,7 +378,7 @@ Flags zijn de checks van de validatie-app (`local_validation/checks.py`): v1 bui
     ])
 
     p4 = Page("pastas", "Pastas", [
-        text("t_pastas", f"""
+        text("t_pastas", """
 ## Pastas-modellen
 Per reeks het model dat gebruikt wordt (handmatige keuze, anders de automatische keuze, anders Tarso).
 Gevalideerde kaart: **groen** haalt R2 >= 0,7, de responstijd (t95) en de parametergrenzen; **geel** heeft een R2

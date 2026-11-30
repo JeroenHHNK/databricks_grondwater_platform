@@ -176,12 +176,11 @@ import pandas as pd
 import pastas as ps
 from pyspark.sql import functions as F
 
-from tarso_pipeline.evt_report import RETURN_LEVEL_COLUMNS, TAILS
+from tarso_pipeline.evt_report import RETURN_LEVEL_COLUMNS
 from tarso_pipeline.extremes_run import discover_models, run_model
 from tarso_pipeline.imprex import discover_members
 from tarso_pipeline.inputs import OBJECT_DATA, InputLibrary, read_polders
 from tarso_pipeline.paths import (
-    BIAS_LOG_FILE,
     EVT_SELECTION_FILE,
     EXTREMES_DIRS,
     TAIL_PARAMETERS_FILE,

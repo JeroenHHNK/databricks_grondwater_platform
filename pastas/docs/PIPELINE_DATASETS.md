@@ -164,8 +164,8 @@ because Pastas wants an unbroken daily forcing series.
 
 **Committed forcing file `data/forcing/knmi_forcing_<station>.csv`.** The cluster has no
 outbound internet, so the fetch runs locally and the result is **committed to the repo**;
-a Git folder pull delivers it. Written by `write_export`, read by `read_export` (for the
-`MERGE`) or by `load_forcing` (for training). Columns are exactly the four above
+a Git folder pull delivers it. Written by `write_export` (`scripts/check_knmi.py`), read by
+`load_forcing` (for training). Columns are exactly the four above
 **without `ingested_at`**, dates ISO `YYYY-MM-DD`, missing values empty; ~58 KB for
 2020-to-date. Locate it with `tarso_pipeline.paths.forcing_path(station)` rather than a
 hardcoded `/Workspace/...` path.
@@ -177,10 +177,6 @@ section 3's "two files" is satisfied by two calls on one file:
 precipitation = load_forcing(forcing_path(249), "precipitation_mm")
 evaporation   = load_forcing(forcing_path(249), "makkink_mm")
 ```
-
-`read_export` returns the same frame `fetch_daily` would, so the ingestion notebook's
-`MERGE` is one code path for all three `source` modes (`repo` / `api` / `file`) and
-re-merging stored rows is a no-op.
 
 **Decisions recorded 2026-10-14.** Head series run from 2022 onwards, so KNMI station
 249 (from 1999-03-23) provides ~8300 days before them and the full 3650-day warmup fits.
@@ -598,7 +594,6 @@ return period is `1 / lam = 2.77`, so T=2 is reported as null** rather than inve
 | `evt_selection.csv` | chosen family per tail, with shape, SE, verdict, review flag |
 | `tail_parameters.csv` | shape/loc/scale per family per tail |
 | `<run>_extremes_summary.csv` | one row per model: the run's report card |
-| `bias_correction_run_log.json` | copied from the IMPREX folder: how the forcing was corrected |
 
 Roll-ups also append to `waterkeringbeheer_prd.jvanruitenbeek.pastas_evt_selection`
 and `.pastas_extremes_summary`.

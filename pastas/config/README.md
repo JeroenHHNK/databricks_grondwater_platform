@@ -4,7 +4,6 @@
 |---|---|---|
 | `model_settings.toml` | Settings that hold for **every** series: the candidate model types, holdout share, minimum span, the selection thresholds and the soil-moisture bucket. | `tarso_pipeline.settings`, so `scripts/run_local.py` and the notebooks `fit_pastas_models`, `run_extremes` (the model selection) and `export_results` |
 | `series_overrides.csv` | Exceptions for **one** series that the data cannot show: a stress that does not apply there, or extremes not to trust. | `tarso_pipeline.overrides`: skipped in the fit, never picked by the selection |
-| `dev.yaml`, `prod.yaml` | Older environment settings (catalog, mounts), not used by the pipeline code. | – |
 
 Both files are in git, so every change has an author, a date and a diff. A change to
 `model_settings.toml` applies on the next run. On Databricks, pull the repo first.

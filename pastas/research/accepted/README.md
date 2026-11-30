@@ -84,7 +84,7 @@ The full route, including the synthetic lake and the warehouse tables, is in [PL
    - Both are fetched by `stresses.py` (`fetch_rws`, `fetch_knmi`), and the cluster cannot reach them yet, as with KNMI.
 2. **Model types in `tarso_pipeline/fit.py`:** add `<type>@wl`, `@wl1`, `@baro`, `@wl+baro`, `@wl1+baro` and the two `flex_*` types as `MODEL_SPECS`, with the stress passed to `build_model`. The checks, selection and dashboard work on them unchanged.
 3. **`simulate.py`:** `hold_other_stresses` (in this branch, with tests) already holds every extra stress at its calibration mean on IMPREX. `run_extremes` needs no other change.
-4. **Fix before then:** `run_checks` fails on every model under pandas 3 ("assignment destination is read-only" in pastas 1.12's `ps.check`). The root `uv.lock` has pandas 3.1.1, so a local `run_local.py` run writes only `checklist_error` rows. Databricks still runs pandas 2, which is why the committed checks are fine. Pin `pandas<3` for the pastas extra, or upgrade pastas.
+4. **Fixed 2026-11-30:** `run_checks` failed on every model under pandas 3 ("assignment destination is read-only" in pastas 1.12's `ps.check`). The pastas extra and the test runner now pin `pandas<3`, as Databricks runs pandas 2. The root `uv.lock` (the app) still has pandas 3.1.1, so run `run_local.py` with `--with "pandas<3"` as in the commands below.
 
 ## Files
 

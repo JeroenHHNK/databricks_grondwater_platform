@@ -16,6 +16,37 @@ The older two are kept until the new one has been checked on Databricks.
 
 All tables live in `waterkeringbeheer_prd.jvanruitenbeek`. The source `gold_prd` is read-only and is never written.
 
+## How it works, in short
+
+```
+source (gold_prd)  ─┐
+validated_meting   ─┤  daily job build_monitoring_tables (06:00)      Grondwater_Monitoring
+Pastas tables      ─┼──────────────────────────────────────────► monitoring_* ──► (SQL warehouse)
+KNMI forcing CSV   ─┘  monitoring/notebooks/build_monitoring_tables.py
+```
+
+- **The dashboard only reads.** It runs SQL on a warehouse against small `monitoring_*` tables. The daily job builds those tables from the source, `validated_meting` and the Pastas tables.
+- **What makes a number change:**
+
+| page shows | changes when |
+|---|---|
+| arrivals, uptime, silent sensors, flags | the next morning's job (new measurements in `gold_prd`) |
+| validated share, suspect-not-yet-validated | `03_validated_to_delta` has run after a review was pushed ([data validation](../data_validation/README.md)), then the next job |
+| Pastas maps and model table | a Pastas run (`fit_pastas_models` → `run_extremes`), or `load_family_choice` after a pick in the app, then the next job |
+| KNMI rainfall next to the swings | someone refreshes the forcing CSV on a laptop and pushes it ([pastas](../pastas/README.md#refreshing-the-knmi-forcing)) |
+
+- **Opening it:** open `databricks_dashboard/Grondwater_Monitoring.lvdash.json` from the Git folder, choose a SQL warehouse and **Publish**. Viewers need *Can view* on the dashboard and `SELECT` on the `monitoring_*` tables (or the publisher's embedded credentials).
+
+### When something looks wrong
+
+| you see | likely cause | do |
+|---|---|---|
+| every page empty or "table not found" | the job has not run yet in this workspace | run `build_monitoring_tables` once by hand ([monitoring/README.md](../monitoring/README.md#first-time-on-databricks)) |
+| yesterday missing | the job ran before the source was loaded, or failed | check the job run; rerun it |
+| "geen actuele KNMI-data" | the forcing CSV ends before yesterday | refresh it on a laptop (`pastas/scripts/check_knmi.py`), push, pull |
+| a series gray on the Pastas map | no validated data or no validated model | review it, run `03`, then the Pastas chain with `data_basis=validated` |
+| a widget broken after a UI edit | the JSON and `dashboard.py` disagree | copy the edit into `dashboard.py` and rebuild (below) |
+
 ## Grondwater_Monitoring
 
 **Do not edit the JSON by hand.** It is generated from `monitoring/src/monitoring_lib/dashboard.py` by `python monitoring/scripts/build_dashboard.py`.

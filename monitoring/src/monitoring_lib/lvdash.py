@@ -8,15 +8,10 @@ The shapes follow the dashboards this workspace exported (``databricks_dashboard
 
 from __future__ import annotations
 
-import hashlib
 import re
 from dataclasses import dataclass, field
 
 _AGG = re.compile(r"^(sum|avg|min|max|count)\((\w+|\*)\)$", re.IGNORECASE)
-
-
-def _id(*parts: str) -> str:
-    return hashlib.sha1("|".join(parts).encode()).hexdigest()[:8]
 
 
 @dataclass

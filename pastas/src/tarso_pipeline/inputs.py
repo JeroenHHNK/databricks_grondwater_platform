@@ -53,9 +53,6 @@ OBJECT_DATA = Path("data_validation") / "input_output" / "output_databricks" / "
 # 2026 drought left out of the fit.
 BUCKET_SMAX_MM = float(load_settings().bucket.smax_mm)
 BUCKET_LP = float(load_settings().bucket.lp)
-# extra_stresses says which bucket: bucket_<Smax>_<lp without the point>, e.g. bucket_150_07
-STRESS_SOURCES = {"lake": "lake_edam", "pressure": "pressure_240",
-                  "bucket": f"bucket_{BUCKET_SMAX_MM:g}_{f'{BUCKET_LP:g}'.replace('.', '')}"}
 DERIVED_STRESSES = ("bucket",)  # computed from the model's P and E, not read from a file
 
 
@@ -157,10 +154,6 @@ class Inputs:
     precipitation_source: str
     evaporation_source: str
     stresses: dict = field(default_factory=dict)   # name -> series in its own units
-
-    @property
-    def extra_stresses(self) -> str | None:
-        return ",".join(STRESS_SOURCES[k] for k in self.stresses) or None
 
 
 class InputLibrary:

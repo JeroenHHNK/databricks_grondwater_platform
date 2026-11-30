@@ -16,8 +16,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Pastas is only needed from step 2 onwards (model training).
-pastas = ["pastas==1.12.*"]
+# Pastas is only needed from step 2 onwards (model training). pastas 1.12's checklist fails on
+# pandas 3 ("assignment destination is read-only"); Databricks runs pandas 2.
+pastas = ["pastas==1.12.*", "pandas<3"]
 dev = ["pytest"]
 # The model comparison in research/ (branch research/alt-models); not used by the pipeline.
 # LightGBM 4.7 crashes in its C library on Windows (access violation in set_label).

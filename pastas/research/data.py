@@ -20,7 +20,6 @@ from tarso_pipeline.paths import series_name_from_id
 PASTAS = Path(__file__).resolve().parents[1]
 REPO = PASTAS.parent
 SELECTION = PASTAS / "results_export" / "valid_pastas" / "model_selection.csv"
-COMMITTED_METRICS = PASTAS / "results_export" / "valid_pastas" / "fit_metrics.csv"
 
 
 @dataclass(frozen=True)

@@ -274,7 +274,6 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
             )
 
     # Boxplot, gemiddelde, mediaan, uitschieters voor ondiepe peilbuizen
-    labels = metadata_pb["Code_peilbuis"].tolist()
     gem_x, gem_y, med_x, med_y, uit_x, uit_y = [], [], [], [], [], []
 
     # Bereid data voor voor een enkele Box trace

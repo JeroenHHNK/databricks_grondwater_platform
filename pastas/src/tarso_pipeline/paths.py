@@ -75,10 +75,6 @@ SOURCE_TABLE = "gold_prd.hl_grondwaterpeilmeting.meting"
 
 OUTPUT_CATALOG = "waterkeringbeheer_prd"
 OUTPUT_SCHEMA = "jvanruitenbeek"
-MANIFEST_TABLE = f"{OUTPUT_CATALOG}.{OUTPUT_SCHEMA}.pastas_series_manifest"
-METRICS_TABLE = f"{OUTPUT_CATALOG}.{OUTPUT_SCHEMA}.pastas_fit_metrics"
-CHECKS_TABLE = f"{OUTPUT_CATALOG}.{OUTPUT_SCHEMA}.pastas_model_checks"
-
 # --- validated vs. unvalidated: two identical sets of outputs -----------------
 #
 # The pipeline trains on either the raw source (`unvalidated`) or on the hours a human
@@ -156,16 +152,6 @@ def forcing_volume_path(station: int | str, base: str | None = None) -> str:
     from tarso_pipeline.forcing import forcing_file
 
     return forcing_file(base or FORCING_VOLUME_DIR, station)
-
-
-def model_dir_for(series_name: str, base: str | None = None) -> str:
-    """One folder per series under the models volume."""
-    from tarso_pipeline.naming import sanitize_name
-
-    safe = sanitize_name(series_name)
-    if not safe:
-        raise ValueError(f"series_name sanitises to nothing: {series_name!r}")
-    return f"{base or MODEL_VOLUME_BASE}/{safe}"
 
 
 # --- run folder layout ------------------------------------------------------
@@ -277,7 +263,3 @@ def extremes_summary_file(run_directory: str) -> str:
     run_name = run_directory.rsplit("/", 1)[-1]
     return f"{run_directory}/{run_name}_extremes_summary.csv"
 
-# Provenance for the bias correction applied to the IMPREX forcing. It lives
-# beside the member files and is copied into each run folder, so the numbers
-# never travel without the record of how the forcing was corrected.
-BIAS_LOG_FILE = "bias_correction_run_log.json"

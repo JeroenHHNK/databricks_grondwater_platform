@@ -37,19 +37,6 @@ class SimulationResult:
     warmup_days: int
 
 
-def find_tarso_key(model) -> str:
-    """The Tarso stressmodel's key: the only one whose name contains 'tarso'."""
-    keys = [k for k in model.stressmodels if "tarso" in str(k).lower()]
-    if not keys:
-        raise ValueError(
-            f"No Tarso stressmodel in this model; found {list(model.stressmodels)}. "
-            "This stage is Tarso-only."
-        )
-    if len(keys) > 1:
-        raise ValueError(f"Expected one Tarso stressmodel, found {keys}")
-    return keys[0]
-
-
 def find_forcing_key(model) -> str:
     """The stressmodel that takes precipitation and evaporation: Tarso or Recharge.
 

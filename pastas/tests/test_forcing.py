@@ -104,7 +104,7 @@ def test_ample_forcing_reports_warmup_ok():
                          series("2015-01-01", "2020-01-01"), warmup_days=3650)
     assert cov.warmup_ok
     assert cov.usable_warmup_days == 3650
-    assert cov.covers_calibration
+    assert cov.covers_start and cov.covers_end
     assert "warmup OK" in cov.describe()
 
 

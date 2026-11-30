@@ -58,6 +58,22 @@ Handling in the fit:
 
 The cluster has no internet access, so the forcing is fetched locally and committed (`data/forcing/knmi_forcing_249.csv`, refreshed by `scripts/check_knmi.py`). It is then copied to `/Volumes/waterkeringbeheer_prd/misc_files/misc_files/pastas_pipeline/knmi_forcing/`. See [Refreshing the forcing](#refreshing-the-knmi-forcing).
 
+### Where Databricks finds the inputs
+
+Nothing on Databricks calls KNMI, RWS or the radar. Every input is a file made on a laptop and committed to [`data/forcing/`](data/forcing/README.md), so a pull of the Git folder brings it along:
+
+| file | what | made by | lookup on Databricks |
+|---|---|---|---|
+| `knmi_forcing_249.csv` | Berkhout precipitation + Makkink | `scripts/check_knmi.py` | `forcing_dir` widget (default the volume folder `…/knmi_forcing/`), then the repo |
+| `radar_forcing_<polder>.csv` | radar precipitation per polder | `scripts/build_forcing_sources.py --fetch` | same |
+| `stress_lake_edam.csv`, `stress_pressure_240.csv` | Markermeer level, air pressure | same | same |
+| `imprex_berkhout_ens01..16_daily_{precipitation,evaporation}.csv` | the 16 climate members (fixed) | – | `imprex_dir` widget of `run_extremes` (default the volume folder), **no repo fallback** |
+
+- **The volume wins:** the fit takes a file from `forcing_dir` when it is there and from the repo only when it is not. An old `knmi_forcing_249.csv` on the volume is used without warning. The fit notebook prints the path of every input; check it, or set `forcing_dir` to the Git folder's `pastas/data/forcing`, so the inputs are those of the commit.
+- **IMPREX:** upload the 32 files to the volume folder once, or set `imprex_dir` to the same `pastas/data/forcing` folder. Without them `run_extremes` stops with "No IMPREX members".
+- **The polder per series** (which radar file) comes from `data_validation/input_output/output_databricks/metadata/object_data.csv`, also in git. The bucket is computed from P and E; it has no file.
+- **The monitoring job** reads only the volume copy of `knmi_forcing_249.csv`.
+
 ### IMPREX ensemble: extremes
 
 The return levels are not extrapolated from the few years of measurements. Each calibrated model is instead driven by the **bias-corrected IMPREX ensemble**:
@@ -90,7 +106,7 @@ The model types (`tarso_pipeline.fit.MODEL_SPECS`) build on five base types. Whi
 | `<type>_lake_baro_bucket` (the 6 types above) | also the deficit of a root-zone soil-moisture bucket (Smax 150 mm, ET reduced below 70 % full; `inputs.bucket_deficit`) from the model's own P and E, with an Exponential response of either sign; solved nested on the type without it (`fit.solve_model`) |
 | each of the above with `_radar` | precipitation from the KNMI radar pixel of the series' polder (Beemster, Purmer, Heerhugowaard) instead of Berkhout |
 
-- **Why:** on the 89 validated series lake + pressure took the passed models from 35 to 61, and the bucket from 60 to 65 (none lost, a better drought fit with the drought left out of the fit). The selection picks per series whichever model passes, on the station or on radar. See `docs/experiments/2026-11-24_gemaal-peilen.md` and `docs/experiments/2026-11-24_drought.md`.
+- **Why:** on the 89 validated series lake + pressure took the passed models from 35 to 61, and the bucket from 60 to 65 (none lost, a better drought fit with the drought left out of the fit). The selection picks per series whichever model passes, on the station or on radar. See [`2026-11-19_accepted-models.md`](../docs/experiments/2026-11-19_accepted-models.md) and [`2026-11-24_drought.md`](../docs/experiments/2026-11-24_drought.md).
 - **Logged per fit:** `precipitation_source` (`knmi_249`, `radar_purmer`, ...), `evaporation_source` and `extra_stresses`. The app shows them as *neerslag*, *verdamping* and *extra stresses*.
 - **Inputs:** `tarso_pipeline.inputs`, from `data/forcing/` (`radar_forcing_<polder>.csv`, `stress_lake_edam.csv`, `stress_pressure_240.csv`, built by `scripts/build_forcing_sources.py`).
 - **Return periods:** IMPREX has no lake level or air pressure, so they are held at their calibration mean, and the return periods are rain-driven, given a normal lake. Radar models get the IMPREX members scaled per month to their radar climate. The bucket is rebuilt from each member's own P and E (`InputLibrary.member_forcing`), so a dry IMPREX year has its own empty bucket.
@@ -221,6 +237,18 @@ As one job:
 
 `explore_shape_and_uncertainty` is an optional branch off `run_extremes`.
 
+### On Databricks, step by step
+
+1. **Pull** the Git folder (branch `development`), so the code, `config/`, the review stores and `data/forcing/` are current.
+2. **`03_validated_to_delta`** (data validation): rebuilds `validated_meting` from the pushed review stores. Only for `data_basis=validated`.
+3. **`build_manifest`**: the series that are long enough.
+4. **`fit_pastas_models`**: every model type per series. Run it with `limit_series=1` the first time. Leave `model_types`, `holdout` and `min_days` blank (they come from `config/model_settings.toml`). Check the printed input paths (see [Where Databricks finds the inputs](#where-databricks-finds-the-inputs)).
+5. **`run_extremes`**: IMPREX, return levels and the pick. It needs the IMPREX members (`imprex_dir`).
+6. **`export_results`**: copies the latest results to `results_export/` in the Git folder. Commit and push them from the Git-folder UI, so the app sees them.
+7. After picks in the app: **`load_family_choice`** (and `plot_models_in_use` for the figures of a newly picked model).
+
+Give every notebook the same `data_basis` (the notebooks default to `unvalidated`) and `run_folder`. The pipeline installs `pastas==1.12.*` with `%pip` on the cluster's pandas 2.
+
 Settings:
 - **Same parameters:** give every task the same `data_basis` and `run_folder`. The run folder defaults to today's date, so a job that crosses midnight would otherwise split.
 - **Saving and resuming:** the fit writes its results every `write_every` series (default 25). If a run stops, rerun it with the same `run_id` and `run_folder`; series that already have rows for that run are skipped. `<prefix>_simulations` keeps the newest `keep_simulation_runs` (3) runs per series and model type.
@@ -232,11 +260,13 @@ Settings:
 ### Locally
 
 ```bash
-pip install -e ".[pastas,dev]"
-pytest -m "not slow"                 # no real fit
-python scripts/run_local.py          # fit every validated series from the review files
-python scripts/run_local.py --imprex-dir <IMPREX csv folder> --export
+(cd .. && uv run python scripts/run_tests.py) # every suite of the repo; --slow adds the real fits
+pip install -e ".[pastas,dev]"                 # or a venv of your own: pastas 1.12 and pandas < 3
+python scripts/run_local.py                    # fit every validated series from the review files
+python scripts/run_local.py --imprex-dir data/forcing --export
 ```
+
+Use **pandas < 3**: pastas 1.12's checklist fails on pandas 3 ("assignment destination is read-only"), so every check would become `checklist_error`. The `pastas` extra and the test runner pin it. The root `uv.lock` (the app) has pandas 3, so `uv run` from the root needs `--with "pastas==1.12.*" --with "pandas<3"`, as in [the experiment logs](../docs/experiments/2026-11-26_selection_holdout.md#6-reproduce).
 
 `run_local.py` reads the review stores in `data_validation/input_output/output_repository/`. Its options:
 - `--imprex-dir` also runs the extremes;
@@ -255,7 +285,7 @@ python scripts/check_knmi.py --station 235 --backlog-start 1970-01-01
 git add data/forcing && git commit -m "Refresh KNMI forcing" && git push
 ```
 
-Then pull the Git folder and copy the CSV to the volume folder `…/pastas_pipeline/knmi_forcing/`. The fit notebook and the monitoring job read it there.
+Then pull the Git folder and copy the CSV to the volume folder `…/pastas_pipeline/knmi_forcing/`. The monitoring job reads only that copy, and the fit prefers it over the repo's, so a stale volume copy would hide the refresh. The radar, lake and pressure files are refreshed the same way with `scripts/build_forcing_sources.py --fetch`.
 
 This route is a stopgap: refreshing needs a person at a laptop. Once outbound HTTPS to `www.daggegevens.knmi.nl` is allowed from the cluster, the forcing can be fetched on a schedule.
 

@@ -136,11 +136,6 @@ def return_level_rows(
     return rows
 
 
-DIAGNOSTIC_COLUMNS = ["run_id", "meetreeks_id", "series_name", "model_type", "tail", "n_blocks",
-                      "spread_m", "flag", "reason", "review_flag", "exclude_first", "n_kept",
-                      "threshold", "gpd_shape", "gpd_shape_se", "gev_shape"]
-
-
 def selection_rows(meetreeks_id: str, series_name: str, run_id: str, per_tail: dict,
                    model_type: str = "tarso") -> list[dict]:
     """One row per tail for ``evt_selection.csv``: diagnostics, no family choice."""

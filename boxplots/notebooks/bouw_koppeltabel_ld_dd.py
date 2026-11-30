@@ -10,8 +10,7 @@ Leest:
   waaronder de peilbuis in de app staat;
 - DD_ (Databricks-data): `input_data/databricks_export/meetreeksen.csv`, alle
   meetreeksen op het platform met hun meetlocatie, uit
-  `notebooks/db_notebook_exporteer_meetreeksen.py`. Is die er nog niet, dan
-  de oudere export `object_data_databricks_dwarsprofielen.csv` in dezelfde map.
+  `notebooks/db_notebook_exporteer_meetreeksen.py`.
 
 Van de DD-kant doen alleen de reeksen mee die binnen VOORSELECTIE_M van een
 van onze peilbuizen liggen, of dezelfde naam (put + filter) hebben; dat laatste
@@ -56,7 +55,6 @@ op een bekende afstand of in een ander project ligt, telt niet mee.
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
 
@@ -69,7 +67,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from modules import paths, platform_match, workbook_lader  # noqa: E402
 
 DD_EXPORT: str = "meetreeksen.csv"
-DD_EXPORT_OUD: str = "object_data_databricks_dwarsprofielen.csv"
 UITVOER: str = "koppeltabel_LD_DD.csv"
 
 # Peilbuizen in één put staan op dezelfde plek; een andere put op hetzelfde
@@ -384,8 +381,6 @@ if __name__ == "__main__":
 
     ld: DataFrame = lokale_peilbuizen()
     bron: Path = paths.export_map() / DD_EXPORT
-    if not bron.is_file():
-        bron = paths.export_map() / DD_EXPORT_OUD
     print(f"Databricks-kant: {bron.relative_to(paths.repo_root())}")
     alle_dd: DataFrame = databricks_reeksen(bron)
     dd: DataFrame = voorselectie(alle_dd, ld)

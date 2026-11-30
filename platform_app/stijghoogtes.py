@@ -14,7 +14,6 @@ a view can be shared.
 
 from __future__ import annotations
 
-import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from pandas import DataFrame
@@ -33,7 +32,6 @@ ZONE_KLEUR: dict[str, str] = {
     data.ONBEKEND: "#8a8984",
 }
 REEKS_KLEUR = "#2a78d6"
-INVALIDE_KLEUR = "#e34948"
 HULPLIJN_KLEUR = "#8a8984"
 STREEP: dict[str, str] = {workbook_lader.HOOFD: "solid", "A": "dash", "B": "dot"}
 PLOT_HOOGTE = 520

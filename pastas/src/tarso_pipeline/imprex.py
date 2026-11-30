@@ -42,10 +42,6 @@ class Member:
     evaporation_file: str
 
 
-def _prec_name(directory: str, location: str, member: str) -> str:
-    return os.path.join(directory, f"imprex_{location}_{member}_daily_precipitation.csv")
-
-
 def _evap_name(directory: str, location: str, member: str) -> str:
     return os.path.join(directory, f"imprex_{location}_{member}_daily_evaporation.csv")
 

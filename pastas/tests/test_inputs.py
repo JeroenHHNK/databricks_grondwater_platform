@@ -89,7 +89,6 @@ def test_bucket_deficit_closes_its_water_balance_and_stays_in_bounds():
 def test_bucket_inputs_are_in_mm_from_the_runs_units(library):
     got = library.inputs("linear_exp_lake_baro_bucket", "purmer_series")
     assert set(got.stresses) == {"lake", "pressure", "bucket"}
-    assert got.extra_stresses == "lake_edam,pressure_240,bucket_150_07"
     p, e = library.station_forcing()  # m/day
     expected = inputs.bucket_deficit(p * 1000.0, e * 1000.0)
     pd.testing.assert_series_equal(got.stresses["bucket"], expected)
@@ -114,7 +113,7 @@ def test_station_and_radar_inputs_with_their_sources(library):
     radar = library.inputs("linear_gamma_lake_baro_radar", "purmer_series")
     assert (station.precipitation_source, station.evaporation_source) == ("knmi_249", "knmi_249")
     assert (radar.precipitation_source, radar.evaporation_source) == ("radar_purmer", "knmi_249")
-    assert set(radar.stresses) == {"lake", "pressure"} and radar.extra_stresses == "lake_edam,pressure_240"
+    assert set(radar.stresses) == {"lake", "pressure"}
     assert library.inputs("tarso", "purmer_series").stresses == {}
     later = radar.precipitation.loc["2021"]
     assert later.sum() == pytest.approx(1.1 * station.precipitation.loc["2021"].sum(), rel=1e-3)

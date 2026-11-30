@@ -65,8 +65,6 @@ import pandas as pd
 from tarso_pipeline.settings import SelectionSettings, load_settings
 
 _DEFAULTS = load_settings().selection
-AIC_TOLERANCE = _DEFAULTS.aic_tolerance
-HOLDOUT_TOLERANCE = _DEFAULTS.holdout_vs_tarso
 RUNAWAY_MARGIN_M = _DEFAULTS.runaway_margin_m
 STAMP_CHECKS = ("rsq", "memory", "gain", "bounds")
 TIER_PASSED, TIER_BEST_EFFORT = "passed", "best_effort"

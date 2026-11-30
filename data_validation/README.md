@@ -154,6 +154,30 @@ git add input_output/output_repository && git commit -m "review" && git push
 
 Start with `limit_series=1` on `01` for a first run. Confirm the round trip, then set it to `0` (all series).
 
+On a laptop, run everything in the root environment from the repo root: `uv run python scripts/run_tests.py` runs these tests together with every other suite, and the review app is also in the central app (`uv run streamlit run app.py`, *Data validation*).
+
+### On Databricks
+
+**Steps ①–② as a job.** [`databricks_code/jobs/workflow_config.json`](databricks_code/jobs/workflow_config.json) defines the job `groundwater_source_replication`: `probe_env → source_to_personal → export_to_git`.
+- It checks out branch `development` from GitHub (`git_source`) and runs on its own job cluster (DBR 15.4, 1–2 workers). It has no schedule: start it when the source has new data.
+- Job parameters: `output_catalog`, `output_schema` (default `waterkeringbeheer_prd` / `jvanruitenbeek`), `branch` (`development`), `limit_series` (`0` = all), `run_id`, `git_token_secret` (`gh/pat`).
+- `00` decides the transport: `git` (push with the PAT) when a push works, otherwise `volume`. Then the export arrives as a commit on `branch`, or on the volume for a laptop to commit (see [the Volume bridge](databricks_code/README.md#the-volume-bridge-fallback-when-git-push-is-unavailable-from-the-job)).
+- Run by hand instead: open the notebooks in the Git folder, in number order. `02` then defaults to `transport=write`, and you commit and push from the Git-folder UI. The `branch` widget of `00`/`02` defaults to `main`; set it to `development` if you use `transport=git` by hand.
+
+**Step ④ by hand.** `03_validated_to_delta` is not in the job, because it must run after a person has reviewed and pushed. Pull the Git folder first, then run it. Its widgets:
+
+| widget | default | meaning |
+|---|---|---|
+| `keep_only_approved` | `true` | only `gecontroleerd = 1` and `afgekeurd ≠ 1`; `false` also writes unreviewed hours (not for Pastas) |
+| `write_mode` | `overwrite` | the stores are the whole picture, so the table is replaced; `append` only for a test |
+| `table_name` | `validated_meting` | the Pastas notebooks and the monitoring job read this name |
+| `output_catalog`, `output_schema`, `run_id`, `repo_root` | – | as in `01` |
+
+### Where it stands (2026-11-30)
+
+- **Exported:** 677 series in `input_output/output_databricks/` (export of 2026-11-11).
+- **Reviewed:** 183 review stores in `input_output/output_repository/`, last saved 2026-11-26: Heerhugowaard 73, Purmer 52, Beemster 44, and 14 outside those polders. They are pushed; run `03` on Databricks to bring `validated_meting` up to date.
+
 ## Layout
 
 | path | what |
@@ -164,6 +188,8 @@ Start with `limit_series=1` on `01` for a first run. Confirm the round trip, the
 | `local_validation/` | `validate.ipynb`, `checks.py` (v1–v4, rules A/B), `data_io.py` (layers, paths, guard), `stores.py` (open, merge, sync, save), `validation_store.py` (the frozen store contract), `knmi_forcing.ipynb` |
 | `streamlit_app.py`, `review_app/` | the review app: map, review, overview, data sources |
 | `config/settings.yaml` | paths, thresholds, autoflag switches, `notes_max_len` |
+| `scripts/check_source.py` | read-only first-contact check of the source through a SQL warehouse (auth, size, naming, dedup assumption) |
+| `scripts/run_sample_job.py` | creates or updates the replication job from a laptop (Databricks SDK) and runs a small sample |
 | `input_output/knmi_berkhout.csv`, `data/forcing/` | hourly KNMI forcing for the rain overlay in the review plot |
 | `tests/` | `python -m pytest tests` |
 | `docs/archive/`, and the root [`../docs/`](../docs/) | Databricks background (root): source schema (`DATABRICKS_HANDOFF.md` §2.0), grants (`DATABRICKS_PERMISSIONS.md`), the location registry (`DATABRICKS_layer_cs_objecten.md`) |

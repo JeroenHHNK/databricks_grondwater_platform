@@ -20,6 +20,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PASTAS_PIN = "pastas==1.12.*"  # the version the Databricks notebooks %pip install
+# pastas 1.12's checklist (ps.check) fails on pandas 3 ("assignment destination is read-only");
+# Databricks runs pandas 2, so the Pastas suite does too.
+PANDAS_PIN = "pandas<3"
 
 
 def suites(slow: bool) -> list[tuple[str, Path, list[str]]]:
@@ -33,7 +36,7 @@ def suites(slow: bool) -> list[tuple[str, Path, list[str]]]:
         ("data validation", ROOT / "data_validation", [*run, *pytest, "tests"]),
         ("monitoring", ROOT / "monitoring", [*run, *pytest]),
         ("boxplots", ROOT / "boxplots", [*run, *pytest, "tests"]),
-        ("pastas", ROOT / "pastas", [*run, "--with", PASTAS_PIN, *pytest, *([] if slow else ["-m", "not slow"])]),
+        ("pastas", ROOT / "pastas", [*run, "--with", PASTAS_PIN, "--with", PANDAS_PIN, *pytest, *([] if slow else ["-m", "not slow"])]),
     ]
 
 

@@ -50,7 +50,7 @@ sys.path.insert(0, str(PASTAS / "src"))
 
 from tarso_pipeline import results  # noqa: E402
 from tarso_pipeline.evt import DEFAULT_KEPT_GRID, DEFAULT_T_LIST  # noqa: E402
-from tarso_pipeline.evt_report import RETURN_LEVEL_COLUMNS, VALUE_COLUMN  # noqa: E402
+from tarso_pipeline.evt_report import RETURN_LEVEL_COLUMNS  # noqa: E402
 from tarso_pipeline.extremes_run import fit_pooled, run_model  # noqa: E402
 from tarso_pipeline.fit import CANDIDATE_MODEL_TYPES, MODEL_TYPES, fit_series  # noqa: E402
 from tarso_pipeline.inputs import InputLibrary, read_polders  # noqa: E402

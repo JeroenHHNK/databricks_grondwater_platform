@@ -124,7 +124,6 @@ pastas_pipeline/
     ├── confidence_plots/                    one PNG per model                (task 3)
     ├── evt_selection.csv                    run roll-up                      (task 3)
     ├── tail_parameters.csv                  run roll-up                      (task 3)
-    ├── bias_correction_run_log.json         copied from knmi_forcing/        (task 3)
     └── run_yy_mm_dd_extremes_summary.csv    the run's report card            (task 3)
 ```
 

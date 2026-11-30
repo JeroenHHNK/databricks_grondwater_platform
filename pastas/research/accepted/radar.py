@@ -127,21 +127,6 @@ def extract(path: Path, points: dict[str, tuple[float, float]]) -> pd.DataFrame:
     return pd.DataFrame(rows).set_index("date").sort_index()
 
 
-def check_grid(path: Path) -> pd.DataFrame:
-    """The four product corners (lon, lat) mapped back to grid indices: should be the image corners."""
-    import h5py
-
-    with zipfile.ZipFile(path) as archive:
-        name = next(n for n in archive.namelist() if n.endswith("0800_NL.h5"))
-        with h5py.File(io.BytesIO(archive.read(name)), "r") as h5:
-            geographic = _geographic(h5)
-    out = []
-    for lon, lat in geographic["corners"]:
-        r, c = grid_index(float(lat), float(lon), geographic)
-        out.append({"lon": float(lon), "lat": float(lat), "row": r, "column": c})
-    return pd.DataFrame(out)
-
-
 def update(years: list[int], keep_zips: bool = False) -> pd.DataFrame:
     """Download, extract and cache the polder points for ``years``; returns the full table."""
     points = {p: stresses.polder_points()[p] for p in POLDERS}

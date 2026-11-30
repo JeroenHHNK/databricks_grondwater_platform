@@ -31,14 +31,6 @@ from tarso_pipeline.paths import (
     extremes_dir,
 )
 
-PLOT_MODES = ("in_use", "all", "none")
-
-
-def check_mode(mode: str) -> str:
-    if mode not in PLOT_MODES:
-        raise ValueError(f"plot mode must be one of {PLOT_MODES}, got {mode!r}")
-    return mode
-
 
 def _stem(series_name: str, model_type: str) -> str:
     return f"{series_name}_{model_type}"

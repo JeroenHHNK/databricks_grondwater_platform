@@ -21,7 +21,6 @@ import json
 import math
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 PASTAS = Path(__file__).resolve().parents[2]
@@ -52,7 +51,6 @@ RD_STATIONS = {
 # From the daggegevens header (exact).
 EV_STATIONS = {249: ("Berkhout", 52.644, 4.979), 240: ("Schiphol", 52.318, 4.790)}
 PRESSURE_STATION = 240
-RWS_LOCATIONS = {"edam": (52.516, 5.070), "markermeer.midden": (52.532, 5.231)}
 HHNK_FILES = {"drieban": "Buitenwaterstand_Drieban_clean.csv", "hoorn": "Buitenwaterstand_Oosterpolder_Hoorn.csv"}
 
 

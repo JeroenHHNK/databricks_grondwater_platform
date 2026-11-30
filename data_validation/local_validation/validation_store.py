@@ -186,16 +186,3 @@ def save(path: Path, df: pd.DataFrame) -> None:
             tmp_path.unlink()
 
 
-def compute_stats(df: pd.DataFrame) -> dict:
-    total = len(df)
-    reviewed = int((df["gecontroleerd"] == 1).sum())
-    rejected = int((df["afgekeurd"] == 1).sum())
-    unreviewed = total - reviewed
-    return {
-        "total": total,
-        "reviewed": reviewed,
-        "rejected": rejected,
-        "unreviewed": unreviewed,
-        "pct_reviewed": (reviewed / total * 100) if total else 0.0,
-        "pct_rejected": (rejected / total * 100) if total else 0.0,
-    }

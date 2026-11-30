@@ -44,8 +44,6 @@ def test_the_bucket_label_follows_the_settings():
 
     s = load_settings(SETTINGS_FILE)
     assert (inputs.BUCKET_SMAX_MM, inputs.BUCKET_LP) == (s.bucket.smax_mm, s.bucket.lp)
-    if (s.bucket.smax_mm, s.bucket.lp) == (150.0, 0.7):
-        assert inputs.STRESS_SOURCES["bucket"] == "bucket_150_07"
 
 
 def test_the_overrides_file_in_the_repo_reads():

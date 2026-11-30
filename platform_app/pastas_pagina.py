@@ -38,7 +38,6 @@ from .stijghoogtes import _tijdas
 MODEL_PARAM, BASIS_PARAM = "model", "basis"
 KLEUR = {"observed": "#4a4a4a", "simulated": "#2a78d6", "ander": "#eb6834"}
 FAMILIE_KLEUR = {"gpd": "#2a78d6", "exp": "#eb6834", "gev": "#8a8984", "emp": "#0b0b0b"}
-STAART_KLEUR = {"dry": "#eb6834", "wet": "#2a78d6"}
 GEEN = "geen"  # no pick: the tail gets no return levels
 STRESS_LABELS = {"lake": "meerpeil (Edam)", "pressure": "luchtdruk (KNMI 240)",
                  "bucket": "bodemvochtbakje (150 mm)"}
@@ -326,7 +325,7 @@ def _familiekeuze(basis: str, rij, levels: DataFrame) -> None:
                            f"{pick.chosen_by} · {pick.chosen_at}")
             else:
                 st.caption("Nog geen keuze: deze staart krijgt geen herhalingstijden in de Boxplots.")
-    st.caption(f"T=1000 is extrapolatie en indicatief. Geen van deze getallen bevat de onzekerheid van het "
+    st.caption("T=1000 is extrapolatie en indicatief. Geen van deze getallen bevat de onzekerheid van het "
                "Tarso-model zelf: het is op een paar jaar metingen gekalibreerd en wordt hier als exact genomen. "
                "Die onzekerheid is waarschijnlijk groter dan het verschil tussen de families.")
     if alleen_lezen:

@@ -39,27 +39,7 @@ STATUS_COLUMN = "validatie_status"
 # The columns the pipeline depends on; checked against the real table before a run.
 REQUIRED_COLUMNS = (SERIES_COLUMN, VALUE_COLUMN, TIME_COLUMN)
 
-# Only plain identifiers: these are interpolated into SQL, and the table name
-# arrives from a notebook widget.
-_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-
 TRAINABLE = "trainable"
-
-# Why a series cannot be modelled. Ordered: the first matching reason wins, so a
-# series with no values at all is reported as such rather than as "too short".
-VERDICTS = (TRAINABLE, "no values", "too few values", "too short")
-
-
-def qualify(catalog: str, schema: str, table: str) -> str:
-    """``catalog.schema.table``, rejecting anything that is not an identifier."""
-    parts = {"catalog": catalog, "schema": schema, "table": table}
-    for name, value in parts.items():
-        if not _IDENTIFIER.match(value or ""):
-            raise ValueError(
-                f"{name} must be a plain SQL identifier (letters, digits, underscore), "
-                f"got {value!r}"
-            )
-    return f"{catalog}.{schema}.{table}"
 
 
 def check_columns(found: list[str]) -> None:
@@ -171,46 +151,6 @@ def overview_sql(table: str) -> str:
     """
 
 
-def per_series_sql(table: str, values_only: bool = False) -> str:
-    """One row per series, as a standalone SELECT (no CTE).
-
-    Safe to embed in a caller's own ``WITH x AS (...)``, which is how the
-    handover's selection snippet uses it.
-    """
-    where = f"WHERE {VALUE_COLUMN} IS NOT NULL" if values_only else ""
-    valued_time = f"CASE WHEN {VALUE_COLUMN} IS NOT NULL THEN {TIME_COLUMN} END"
-    return f"""
-        SELECT
-            {SERIES_COLUMN},
-            count(*)                                        AS n_rows,
-            count({VALUE_COLUMN})                           AS n_values,
-            min({valued_time})                              AS first_value_at,
-            max({valued_time})                              AS last_value_at,
-            datediff(max({valued_time}), min({valued_time})) AS span_days
-        FROM {table}
-        {where}
-        GROUP BY {SERIES_COLUMN}
-    """
-
-
-def span_summary_sql(table: str, min_days: int = 365, values_only: bool = False) -> str:
-    """How many series clear ``min_days``, and how many do not."""
-    _check_thresholds(min_days)
-    return f"""
-        WITH {_per_series_cte(table, values_only)}
-        SELECT
-            count(*)                                                   AS series_total,
-            sum(CASE WHEN span_days >= {min_days} THEN 1 ELSE 0 END)   AS series_long_enough,
-            sum(CASE WHEN span_days <  {min_days} THEN 1 ELSE 0 END)   AS series_too_short,
-            round(100.0 * sum(CASE WHEN span_days >= {min_days} THEN 1 ELSE 0 END)
-                  / count(*), 2)                                       AS pct_long_enough,
-            round(avg(span_days), 1)                                   AS mean_span_days,
-            percentile_approx(span_days, 0.5)                          AS median_span_days,
-            max(span_days)                                             AS max_span_days
-        FROM per_series
-    """
-
-
 def span_buckets_sql(table: str, values_only: bool = False) -> str:
     """Series counted into span bands, to show the shape rather than one number."""
     return f"""
@@ -253,17 +193,6 @@ def verdict_summary_sql(table: str, min_days: int = 365, min_obs: int = 100) -> 
         FROM scored
         GROUP BY verdict
         ORDER BY series DESC
-    """
-
-
-def trainable_series_sql(table: str, min_days: int = 365, min_obs: int = 100) -> str:
-    """Just the series that can be modelled, longest first."""
-    return f"""
-        {_scored_prefix(table, min_days, min_obs)}
-        SELECT meetreeks_id, n_values, first_value_at, last_value_at, span_days
-        FROM scored
-        WHERE verdict = '{TRAINABLE}'
-        ORDER BY span_days DESC, n_values DESC
     """
 
 
