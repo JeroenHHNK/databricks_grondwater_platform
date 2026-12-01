@@ -24,35 +24,15 @@ from tarso_pipeline import results
 from tarso_pipeline.paths import DATA_BASES, VALIDATED
 
 from . import pastas_bron as bron
+from .herhalingstijden_data import MODEL_TYPE, punten  # noqa: F401 - punten is part of this API
 
-MODEL_TYPE = "tarso"
-STANDAARD_T = [10, 100]
+STANDAARD_T = [10, 100, 300]
+# Not computed by the run; added exactly from its 250/500/1000 levels (results.with_periods).
+EXTRA_T = [300]
 # Light to dark per return period, one ramp per tail (blue wet, orange dry).
 RAMP = {"wet": ["#9ec5f0", "#5b9be3", "#2a78d6", "#1a56a3", "#0e3870"],
         "dry": ["#f5c09f", "#f09461", "#eb6834", "#b9471a", "#7d2c0c"]}
 SYMBOOL = {"wet": "triangle-up", "dry": "triangle-down"}
-
-
-def punten(putten: DataFrame, niveaus: DataFrame, perioden: list[int],
-           in_gebruik: DataFrame | None = None) -> DataFrame:
-    """One row per well x tail x T: x_profiel, peilbuis, level, family, model_type.
-
-    `putten` has meetreeks_id, x_profiel, peilbuis, diepte_niveau (the Stijghoogtes
-    catalogue); `niveaus` is `results.chosen_levels(...)`; `in_gebruik` the model per
-    series (`selection.model_in_use`: meetreeks_id, model_type). Without it: Tarso.
-    """
-    kolommen = ["x_profiel", "peilbuis", "diepte_niveau", "tail", "return_period", "level", "family",
-                "meetreeks_id", "model_type"]
-    if putten.empty or niveaus.empty:
-        return DataFrame(columns=kolommen)
-    lv = niveaus[niveaus["return_period"].isin(perioden)]
-    if in_gebruik is None or in_gebruik.empty:
-        lv = lv[lv["model_type"] == MODEL_TYPE]
-    else:
-        lv = lv.merge(in_gebruik[["meetreeks_id", "model_type"]], on=["meetreeks_id", "model_type"], how="inner")
-    uit = putten.dropna(subset=["meetreeks_id", "x_profiel"]).merge(lv, on="meetreeks_id", how="inner")
-    return uit.dropna(subset=["level"])[kolommen].sort_values(["tail", "return_period", "x_profiel"],
-                                                             ignore_index=True)
 
 
 def _kleur(staart: str, i: int, n: int) -> str:
@@ -134,7 +114,8 @@ def in_profiel(figuren, project: str, profiel_id: str):
         st.caption(f"Geen herhalingstijden ({bron.BASIS_LABEL[basis].lower()}): "
                    f"{lv.melding or 'nog geen extremenanalyse'}.")
         return figuren
-    beschikbaar = sorted(int(t) for t in lv.data["return_period"].unique())
+    niveaus = results.with_periods(lv.data, EXTRA_T)
+    beschikbaar = sorted(int(t) for t in niveaus["return_period"].unique())
     perioden = k3.multiselect("Herhalingstijden (jaar)", beschikbaar,
                               default=[t for t in STANDAARD_T if t in beschikbaar], key="bp_herh_T")
     try:
@@ -142,7 +123,7 @@ def in_profiel(figuren, project: str, profiel_id: str):
     except Exception as fout:  # noqa: BLE001 - the plot itself must still show
         st.caption(f"Peilbuizen van dit dwarsprofiel niet gevonden: {fout}")
         return figuren
-    pt = punten(putten, results.chosen_levels(lv.data, _keuze(basis)), perioden, _in_gebruik(basis))
+    pt = punten(putten, results.chosen_levels(niveaus, _keuze(basis)), perioden, _in_gebruik(basis))
     met = pt["peilbuis"].nunique() if not pt.empty else 0
     zonder = sorted(set(putten.dropna(subset=["meetreeks_id"])["peilbuis"]) - set(pt["peilbuis"]))
     st.caption(f"Herhalingstijden voor {met} van {putten['peilbuis'].nunique()} peilbuizen · "

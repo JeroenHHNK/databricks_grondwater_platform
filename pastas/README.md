@@ -24,6 +24,7 @@ meting (raw) or validated_meting (reviewed)        KNMI 249 Berkhout P + Makkink
                             │  extremes, return levels, model_selection (the pick)
                             ▼
         app: pick family / overrule model ──► load_family_choice ──► views *_return_levels_chosen, *_model_in_use
+                            │                                        └─► profile_return_levels ──► *_profile_return_levels
                             ▼
         export_results (git copy for the app)      monitoring dashboard (Pastas page)
 ```
@@ -182,6 +183,7 @@ How the families are fitted:
 - **GEV:** fitted to all years, as a comparison only.
 - **Nothing is picked automatically:** per tail (dry, wet), a person picks the family and threshold in the app (*Pastas → Familie kiezen*), using the return-period plot and the threshold plot. That plot shows the GPD shape and T=1000 per number of years kept; where they stop changing, the threshold is high enough.
 - **Saving the pick:** picks are saved to `family_choice/<prefix>_family_choice.csv` and loaded by `load_family_choice`. A tail without a pick has no levels beyond T=100.
+- **Per dwarsprofiel:** `profile_return_levels` (run after `load_family_choice`) writes those levels per well in each cross section (`<prefix>_profile_return_levels`, default T = 10, 100, 300), the same wells and series Boxplots uses. A T the run did not compute, like 300, is rebuilt exactly from its 250/500/1000 levels: both families are `a + b·T^ξ`, so three levels at doubling T fix the curve at any threshold.
 
 None of these numbers includes the uncertainty of the model itself, which was calibrated on a few years of heads and is taken as exact here. That uncertainty is probably larger than the difference between families. The bootstrap bands of `explore_shape_and_uncertainty` cover only the sampling of the pooled years.
 
@@ -207,6 +209,7 @@ A rerun of only some model types (`model_types=tarso`) therefore mixes runs with
 | `<prefix>_family_choice`, `<prefix>_model_choice` | `load_family_choice` | model × tail / series | the picks made in the app (from git, overwritten) |
 | view `<prefix>_return_levels_chosen` | `load_family_choice` | model × tail × T | the levels in the picked family |
 | view `<prefix>_model_in_use` | `load_family_choice` | series | the model that applies, `handmatig` or `automatisch` |
+| `<prefix>_profile_return_levels` | `profile_return_levels` | well × dwarsprofiel × tail × T | the chosen levels per well in the cross sections (overwritten) |
 
 On the volume, `/Volumes/waterkeringbeheer_prd/misc_files/misc_files/pastas_pipeline/<prefix>/run_yy_mm_dd/` holds:
 - `pas_files/`;

@@ -108,6 +108,7 @@ TABLE_KINDS = (
     "family_choice",     # the family a person picked per model and tail (from git)
     "model_selection",   # stage 2: per series x model type the stamp, runaway check and the pick
     "model_choice",      # the model a person picked per series, overruling the pick (from git)
+    "profile_return_levels",  # the chosen levels per well x cross section (dwarsprofiel)
 )
 
 

@@ -312,3 +312,17 @@ def test_every_pastas_figure_has_a_dutch_reading_guide():
 
     assert set(PLOT_KINDS) <= set(pastas_uitleg.UITLEG)
     assert "0 = exponentieel" in pastas_uitleg.UITLEG["threshold"]
+
+
+def test_the_profile_table_keeps_the_well_columns_and_why_the_model_applies():
+    from platform_app.herhalingstijden_data import profiel_tabel
+
+    putten = pd.DataFrame({"project": "P", "dwarsprofiel": "D1", "meetreeks_id": ["r1", "r2"],
+                           "x_profiel": [10.0, None], "peilbuis": ["PB1", "PB2"], "diepte_niveau": "hoofd"})
+    niveaus = pd.DataFrame({"meetreeks_id": ["r1", "r1", "r2"], "model_type": ["tarso", "flex", "flex"],
+                            "tail": "wet", "family": "gpd", "return_period": 300, "level": [1.0, 2.0, 3.0],
+                            "bron": "familie"})
+    gebruikt = pd.DataFrame({"meetreeks_id": ["r1", "r2"], "model_type": "flex", "bron": "automatisch"})
+    uit = profiel_tabel(putten, niveaus, [300], gebruikt)
+    assert uit[["dwarsprofiel", "peilbuis", "level", "bron", "model_bron"]].values.tolist() == [
+        ["D1", "PB1", 2.0, "familie", "automatisch"]]                 # PB2 has no x: not in the profile
