@@ -27,12 +27,13 @@ from pandas import DataFrame
 
 from review_app import common
 from tarso_pipeline import results, selection
-from tarso_pipeline.evt import EMPIRICAL_MAX_T, INDICATIVE_MIN_T
+from tarso_pipeline.evt import EMPIRICAL_MAX_T
 from tarso_pipeline.fit import DEFAULT_MODEL_TYPES, MODEL_LABELS
 from tarso_pipeline.inputs import source_label
 from tarso_pipeline.paths import DATA_BASES, UNVALIDATED, VALIDATED
 
 from . import pastas_bron as bron
+from . import pastas_uitleg as uitleg
 from .stijghoogtes import _tijdas
 
 MODEL_PARAM, BASIS_PARAM = "model", "basis"
@@ -231,31 +232,54 @@ def _curve(levels: DataFrame, staart: str, familie: str, n_kept: int | None) -> 
     return deel.sort_values("return_period")
 
 
+HERHALING_T = (2, 5, 10, 25, 50, 100, 250, 500, 1000)  # the ticks: the periods run_extremes computes
+LIJN_GRIJS, RASTER = "#c3c2b7", "#eeeeec"
+
+
 def _plot_herhaling(levels: DataFrame, staart: str, familie: str | None, n_kept: int | None = None) -> go.Figure:
-    """Empirical up to T=100 (shaded: that is what is used there), the GPD and exponential at
-    the threshold ``n_kept`` past it, the GEV on all years for comparison; the pick in bold."""
+    """Empirical up to T=100, the GPD and exponential at the threshold ``n_kept`` past it, the GEV
+    on all years for comparison; the pick in bold.
+
+    Deliberately plain: no shaded area and no shape annotations. On a log axis Plotly places
+    shapes and annotations in log10 units and labels minor ticks ("2, 5, 10, 2, 5, 100"), which made
+    the axis jump. Fixed ticks at the return periods and a fixed range keep it steady; the one
+    boundary that matters (T=100: empirical before, the family after) is a thin dotted trace.
+    """
+    import math
+
     fig = go.Figure()
-    fig.add_vrect(x0=2, x1=EMPIRICAL_MAX_T, fillcolor="#efeeeb", opacity=0.6, line_width=0, layer="below",
-                  annotation_text=f"T ≤ {EMPIRICAL_MAX_T}: empirisch", annotation_position="top left",
-                  annotation_font_size=10)
-    fig.add_vline(x=INDICATIVE_MIN_T, line_color="#c3c2b7", line_width=1, annotation_text="indicatief",
-                  annotation_position="top left", annotation_font_size=10)
+    niveaus = []
     for fam in ("emp", "gev", *results.PICKABLE):
         g = _curve(levels, staart, fam, n_kept).dropna(subset=["level"])
         if g.empty:
             continue
+        niveaus.extend(g["level"].astype(float))
         gekozen = fam == familie
         fig.add_trace(go.Scatter(
             x=g["return_period"], y=g["level"], mode="lines+markers",
             name=results.FAMILY_LABELS.get(fam, fam) + (" ◀ gekozen" if gekozen else ""),
-            line={"color": FAMILIE_KLEUR.get(fam, "#7f7f7f"), "width": 3.5 if gekozen else 1.4,
+            marker={"size": 4},
+            line={"color": FAMILIE_KLEUR.get(fam, "#7f7f7f"), "width": 3 if gekozen else 1.4,
                   "dash": {"emp": "solid", "gev": "dot"}.get(fam, "solid" if gekozen else "dash")},
-            hovertemplate="T=%{x}: %{y:.3f} m NAP<extra>" + fam + "</extra>"))
-    fig.update_xaxes(type="log", title="herhalingstijd T (jaar)")
-    fig.update_yaxes(title="stijghoogte (m NAP)")
-    fig.update_layout(height=400, margin={"l": 10, "r": 10, "t": 40, "b": 10},
+            hovertemplate="T=%{x}: %{y:.3f} m NAP<extra>" + results.FAMILY_LABELS.get(fam, fam).split(" (")[0]
+                          + "</extra>"))
+    if niveaus:
+        laag, hoog = min(niveaus), max(niveaus)
+        rand = max(0.05, 0.08 * (hoog - laag))
+        bereik = [laag - rand, hoog + rand]
+        fig.add_trace(go.Scatter(x=[EMPIRICAL_MAX_T, EMPIRICAL_MAX_T], y=bereik, mode="lines",
+                                 line={"color": LIJN_GRIJS, "width": 1, "dash": "dot"},
+                                 hoverinfo="skip", showlegend=False))
+        fig.update_yaxes(range=bereik)
+    fig.update_xaxes(type="log", range=[math.log10(1.7), math.log10(1250)], tickvals=list(HERHALING_T),
+                     ticktext=[str(t) for t in HERHALING_T], title="herhalingstijd T (jaar)",
+                     gridcolor=RASTER, zeroline=False, showline=True, linecolor=LIJN_GRIJS,
+                     minor={"showgrid": False, "ticks": ""})
+    fig.update_yaxes(title="stijghoogte (m NAP)", gridcolor=RASTER, zeroline=False, showline=True,
+                     linecolor=LIJN_GRIJS)
+    fig.update_layout(height=360, margin={"l": 10, "r": 10, "t": 36, "b": 10}, plot_bgcolor="white",
                       title={"text": results.TAIL_LABELS[staart], "x": 0, "font": {"size": 14}},
-                      legend={"orientation": "h", "y": -0.3})
+                      legend={"orientation": "h", "y": -0.28, "font": {"size": 11}}, hovermode="closest")
     return fig
 
 
@@ -282,6 +306,7 @@ def _familiekeuze(basis: str, rij, levels: DataFrame) -> None:
     eigen = keuze[(keuze["meetreeks_id"] == rij.meetreeks_id) & (keuze["model_type"] == rij.model_type)]
     gekozen = {r.tail: r for r in eigen.itertuples() if r.family}
     alleen_lezen = common.read_only()
+    uitleg.toon("herhaling", "Hoe lees ik de grafieken droog / nat?")
     for kolom, staart in zip(st.columns(2), ("dry", "wet")):
         with kolom:
             pick = gekozen.get(staart)
@@ -357,11 +382,13 @@ def _extremenplots(basis: str, rij) -> None:
     hoofd = [k for k in ("return_periods", "threshold") if plots[k]] or [next(k for k, p in plots.items() if p)]
     for k in hoofd:
         st.image(str(plots[k]), caption=PLOT_TITELS[k])
+        uitleg.toon(k)
     rest = [(k, p) for k, p in plots.items() if p and k not in hoofd]
     if rest:
         with st.expander("Meer plots: " + ", ".join(PLOT_TITELS[k].split(":")[0].lower() for k, _ in rest)):
             for k, p in rest:
                 st.image(str(p), caption=PLOT_TITELS[k])
+                st.markdown(uitleg.UITLEG.get(k, ""))  # an expander cannot hold another expander
 
 
 def _fitplots(basis: str, rij) -> None:
@@ -373,9 +400,11 @@ def _fitplots(basis: str, rij) -> None:
         return
     if resultaten is not None:
         st.image(str(resultaten), caption="ml.plots.results()")
+        uitleg.toon("results")
     if diagnostiek is not None:
         with st.expander("Diagnostiek van de residuen (ml.plots.diagnostics())"):
             st.image(str(diagnostiek), caption="ml.plots.diagnostics()")
+            st.markdown(uitleg.UITLEG["diagnostics"])
 
 
 AUTOMATISCH = "automatisch"

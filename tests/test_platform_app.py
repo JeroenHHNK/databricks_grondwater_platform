@@ -289,3 +289,26 @@ def test_bronnen_show_the_forcing_source_with_a_fallback_for_old_rows():
     assert uit["neerslag"].tolist() == ["KNMI radar (Purmer)", "KNMI 249 Berkhout", "KNMI 249 Berkhout"]
     assert uit["verdamping"].tolist() == ["KNMI 249 Berkhout"] * 3
     assert uit["extra"].tolist() == ["meerpeil (Edam) + luchtdruk (KNMI 240)", "–", "–"]
+
+
+def test_the_return_period_chart_has_a_steady_axis_and_no_grey_box():
+    """Familie kiezen: fixed ticks and range on the log axis, no shapes or annotations (those sit in
+    log10 units on a log axis and made the axis jump), and the T=100 boundary as a plain trace."""
+    from platform_app.pastas_pagina import HERHALING_T, _plot_herhaling
+
+    rows = [{"meetreeks_id": "a", "model_type": "tarso", "tail": "wet", "family": fam, "return_period": t,
+             "level": 1.0 + 0.1 * i, "n_kept": 250, "default_kept": True}
+            for fam in ("emp", "gpd", "exp", "gev") for i, t in enumerate(HERHALING_T)]
+    fig = _plot_herhaling(pd.DataFrame(rows), "wet", "gpd")
+    assert not fig.layout.shapes and not fig.layout.annotations
+    assert fig.layout.xaxis.type == "log" and list(fig.layout.xaxis.tickvals) == list(HERHALING_T)
+    assert fig.layout.xaxis.range is not None and fig.layout.yaxis.range is not None
+    assert any(t.name and "gekozen" in t.name for t in fig.data)
+
+
+def test_every_pastas_figure_has_a_dutch_reading_guide():
+    from platform_app import pastas_uitleg
+    from tarso_pipeline.results import PLOT_KINDS
+
+    assert set(PLOT_KINDS) <= set(pastas_uitleg.UITLEG)
+    assert "0 = exponentieel" in pastas_uitleg.UITLEG["threshold"]

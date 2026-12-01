@@ -26,6 +26,7 @@ from tarso_pipeline.evt import EMPIRICAL_MAX_T
 from tarso_pipeline.paths import DATA_BASES, VALIDATED
 
 from . import pastas_bron as bron
+from . import pastas_uitleg as uitleg
 from .pastas_pagina import _familiekeuze, _herkomst, _in_gebruik, _keuze, _label, _lees, _namen
 
 MODEL_KEY, BASIS_KEY, OPEN_KEY, GEBRUIKT_KEY = "pf_model", "pf_basis", "pf_alleen_open", "pf_gebruikt"
@@ -103,11 +104,17 @@ def _stap(opties: list[str], delta: int) -> None:
     st.session_state[MODEL_KEY] = opties[(i + delta) % len(opties)]
 
 
-def _figuur(basis: str, rij, kind: str, onderschrift: str) -> bool:
+def _figuur(basis: str, rij, kind: str, onderschrift: str, in_blok: bool = False) -> bool:
+    """The exported figure with its reading guide below; ``in_blok``: already inside an expander
+    (which cannot hold another), so the guide is shown as plain text."""
     pad = bron.plot(basis, rij.series_name, kind, rij.model_type)
     if pad is None:
         return False
     st.image(str(pad), caption=onderschrift)
+    if in_blok:
+        st.markdown(uitleg.UITLEG.get(kind, ""))
+    else:
+        uitleg.toon(kind)
     return True
 
 
@@ -174,7 +181,7 @@ def render() -> None:
                    "en push `pastas/results_export/`.")
     if bron.plot(basis, rij.series_name, "diagnostics", rij.model_type):
         with st.expander("Diagnostiek van de residuen (ml.plots.diagnostics())"):
-            _figuur(basis, rij, "diagnostics", "ml.plots.diagnostics()")
+            _figuur(basis, rij, "diagnostics", "ml.plots.diagnostics()", in_blok=True)
 
     st.markdown("#### Herhalingstijden en drempel")
     if not _figuur(basis, rij, "return_periods", "Links droog, rechts nat. Grijs vlak: tot T=100 geldt het "
@@ -187,7 +194,7 @@ def render() -> None:
     if extra:
         with st.expander("Meer: " + ", ".join(t for _, t in extra)):
             for k, t in extra:
-                _figuur(basis, rij, k, t)
+                _figuur(basis, rij, k, t, in_blok=True)
 
     st.markdown(f"#### Familie per staart (na T={EMPIRICAL_MAX_T})")
     levels = _lees(basis, "return_levels", rij.meetreeks_id).data
