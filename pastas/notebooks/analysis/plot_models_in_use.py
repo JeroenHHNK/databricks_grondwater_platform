@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Figures for the models in use
 # MAGIC
@@ -10,6 +14,11 @@
 # MAGIC that are no longer in use. `.pas` files and CSVs are never removed.
 # MAGIC
 # MAGIC Then run `export_results.py` (`plot_models=in_use`) to bring the figures to the app.
+
+# COMMAND ----------
+
+# MAGIC %pip install "pastas==1.12.*"
+# MAGIC %restart_python
 
 # COMMAND ----------
 
