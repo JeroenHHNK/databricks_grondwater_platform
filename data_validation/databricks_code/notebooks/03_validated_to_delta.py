@@ -5,8 +5,8 @@
 # MAGIC have been pushed from the IDE and pulled into this Git folder, reads them, keeps the
 # MAGIC approved hours, and writes them as a Delta table **shaped like the source `meting`
 # MAGIC table**, so anything that reads `gold_prd.hl_grondwaterpeilmeting.meting` can read the
-# MAGIC validated data by changing only the table name (the Pastas pipeline does this with
-# MAGIC `data_basis=validated`). The source is still never touched.
+# MAGIC validated data by changing only the table name (the Pastas pipeline trains on it,
+# MAGIC and only on it). The source is still never touched.
 # MAGIC
 # MAGIC Output: `waterkeringbeheer_prd.jvanruitenbeek.validated_meting`, one row per approved hour:
 # MAGIC

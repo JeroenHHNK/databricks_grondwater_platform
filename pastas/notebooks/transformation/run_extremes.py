@@ -10,15 +10,14 @@
 # MAGIC ~704-year synthetic sample of annual groundwater extremes, then fits
 # MAGIC extreme-value distributions and reports return levels.
 # MAGIC
-# MAGIC ### Validated or unvalidated (`data_basis`)
+# MAGIC ### Validated data only
 # MAGIC
-# MAGIC `unvalidated` reads the raw source `gold_prd.hl_grondwaterpeilmeting.meting`;
-# MAGIC `validated` reads `waterkeringbeheer_prd.jvanruitenbeek.validated_meting`, the hours
-# MAGIC approved in the data validation review with corrections applied (same columns, written
-# MAGIC by `data_validation/databricks_code/notebooks/03_validated_to_delta.py`). Every table
-# MAGIC name follows from it: `unvalid_pastas_<kind>` or `valid_pastas_<kind>`
-# MAGIC (`tarso_pipeline.paths.output_table`). Pick the same basis as the fit run whose
-# MAGIC `.pas` files this reads.
+# MAGIC The source is `waterkeringbeheer_prd.jvanruitenbeek.validated_meting`: the hours
+# MAGIC approved in the data validation review with corrections applied (the columns of the raw
+# MAGIC source, written by `data_validation/databricks_code/notebooks/03_validated_to_delta.py`).
+# MAGIC A model on unvalidated data cannot be relied on, so there is no such run. Every table
+# MAGIC is called `valid_pastas_<kind>`
+# MAGIC (`tarso_pipeline.paths.output_table`).
 # MAGIC
 # MAGIC Writes `<prefix>_evt_selection`, `<prefix>_extremes_summary` and
 # MAGIC `<prefix>_return_levels` (one row per tail x family x return period: what the app and
@@ -102,13 +101,12 @@
 # MAGIC parameters) and is probably larger than the difference between families.
 # MAGIC
 # MAGIC The **confidence plots** (bootstrap bands of GPD and exponential) are made by
-# MAGIC `analysis/explore_shape_and_uncertainty` after this notebook (same `data_basis` and
+# MAGIC `analysis/explore_shape_and_uncertainty` after this notebook (same
 # MAGIC `run_folder`); it reads the `pooled_extremes/` written below.
 
 # COMMAND ----------
 
 dbutils.widgets.text("source_root", "", "Source root (blank = find pyproject.toml)")
-dbutils.widgets.dropdown("data_basis", "unvalidated", ["unvalidated", "validated"], "Train on")
 dbutils.widgets.text("volume_base",
                      "/Volumes/waterkeringbeheer_prd/misc_files/misc_files/pastas_pipeline",
                      "Volume prefix")
@@ -133,7 +131,7 @@ dbutils.widgets.dropdown("write_tables", "true", ["true", "false"], "Write Delta
 dbutils.widgets.text("output_catalog", "waterkeringbeheer_prd", "Output catalog")
 dbutils.widgets.text("output_schema", "jvanruitenbeek", "Output schema")
 dbutils.widgets.text("metrics_table", "",
-                     "Fit metrics, to recover the full meetreeks_id (blank = from data_basis)")
+                     "Fit metrics, to recover the full meetreeks_id (blank = the valid_pastas name)")
 dbutils.widgets.text("run_id", "", "Run id (blank = UTC timestamp)")
 
 # COMMAND ----------
@@ -189,9 +187,10 @@ from tarso_pipeline.paths import (
     extremes_summary_file,
     output_table,
     run_dir,
+    VALIDATED,
 )
 
-BASIS = dbutils.widgets.get("data_basis")
+BASIS = VALIDATED  # models are trained on validated data only
 VOLUME_BASE = dbutils.widgets.get("volume_base").strip().rstrip("/")
 # The fit stage's run folders, per data basis. The IMPREX forcing is shared.
 RUN_DIR = run_dir(basis_volume(VOLUME_BASE, BASIS), name=dbutils.widgets.get("run_folder").strip() or None)

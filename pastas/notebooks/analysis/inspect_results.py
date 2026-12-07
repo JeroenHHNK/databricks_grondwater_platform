@@ -3,7 +3,7 @@
 # MAGIC # Inspect the fitted models
 # MAGIC
 # MAGIC **Run by hand, not as a job task.** Read-only. Reads `<prefix>_fit_metrics`
-# MAGIC (`unvalid_pastas` or `valid_pastas`, from `data_basis`) and answers the questions you
+# MAGIC (`valid_pastas`) and answers the questions you
 # MAGIC have after a run:
 # MAGIC
 # MAGIC - did it work, and where did it fail?
@@ -21,10 +21,9 @@
 
 # COMMAND ----------
 
-dbutils.widgets.dropdown("data_basis", "unvalidated", ["unvalidated", "validated"], "Train on")
-dbutils.widgets.text("metrics_table", "", "Metrics table (blank = from data_basis)")
-dbutils.widgets.text("manifest_table", "", "Manifest table (blank = from data_basis)")
-dbutils.widgets.text("checks_table", "", "Model checks table (blank = from data_basis)")
+dbutils.widgets.text("metrics_table", "", "Metrics table (blank = the valid_pastas name)")
+dbutils.widgets.text("manifest_table", "", "Manifest table (blank = the valid_pastas name)")
+dbutils.widgets.text("checks_table", "", "Model checks table (blank = the valid_pastas name)")
 dbutils.widgets.text("run_id", "", "Run id (blank = the latest)")
 dbutils.widgets.text("good_r2", "0.7", "R2 considered healthy")
 
@@ -54,9 +53,9 @@ if SRC not in sys.path:
 
 from pyspark.sql import functions as F
 
-from tarso_pipeline.paths import output_table  # noqa: E402
+from tarso_pipeline.paths import VALIDATED, output_table  # noqa: E402
 
-BASIS = dbutils.widgets.get("data_basis")
+BASIS = VALIDATED  # models are trained on validated data only
 METRICS = dbutils.widgets.get("metrics_table").strip() or output_table(BASIS, "fit_metrics")
 MANIFEST = dbutils.widgets.get("manifest_table").strip() or output_table(BASIS, "series_manifest")
 CHECKS = dbutils.widgets.get("checks_table").strip() or output_table(BASIS, "model_checks")

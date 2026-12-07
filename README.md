@@ -8,7 +8,7 @@ all three projects.
 |---|---|---|---|
 | [`boxplots/`](boxplots/README.md) | Boxplots peilbuizen | Cross-sections with soil build-up, wells and heads; the **Boxplots** section of the app, and its notebooks | `JeroenHHNK/databricks_boxplots-pipeline` (`development`) |
 | [`data_validation/`](data_validation/README.md) | Groundwater data validation | Source copy → automated checks → manual review; the **Data validation** section of the app, and its Databricks job | `JeroenHHNK/databricks_data_validation` (`main`) |
-| [`pastas/`](pastas/README.md) | Pastas/Tarso pipeline | Model fits and extremes on validated or unvalidated data, Databricks notebooks; the **Pastas** section of the app reads their results | `JeroenHHNK/databricks_pastas_pipeline` (`main`) |
+| [`pastas/`](pastas/README.md) | Pastas/Tarso pipeline | Model fits and extremes on validated data, Databricks notebooks; the **Pastas** section of the app reads their results | `JeroenHHNK/databricks_pastas_pipeline` (`main`) |
 | [`monitoring/`](monitoring/README.md) | Monitoring | The daily job that writes the `monitoring_*` tables, and the generator of the `Grondwater_Monitoring` dashboard | new |
 | [`databricks_dashboard/`](databricks_dashboard/README.md) | Dashboards | The Databricks AI/BI dashboards (`.lvdash.json`): what each one monitors and with which data | new |
 
@@ -34,7 +34,7 @@ copy + one CSV per series ──git──► laptop: automatic flags, then a per
                                            ▼
 pastas, on Databricks (or scripts/run_local.py on a laptop)  ◄───────┘
    fit every model type per series ─► checks ─► IMPREX extremes ─► one model picked per series
-   ──► valid_pastas_* / unvalid_pastas_* tables, .pas files on the volume
+   ──► valid_pastas_* tables, .pas files on the volume
                                            │  export_results ──git──► (or live SQL)
                                            ▼
 the app (Databricks App, Streamlit): Boxplots cross sections with return levels, Peilbuizen,
@@ -114,8 +114,8 @@ uv run streamlit run app.py
 
 - **Boxplots**: Dwarsprofielen (the map, then a cross-section; `?profiel=BE_0072` links straight to one).
   The cross section also shows the **return levels** of the wells' Pastas models (triangle up = wet,
-  down = dry; T=10 and 100 by default), in the statistical family picked per model, trained on
-  validated or unvalidated data (`platform_app/herhalingstijden.py`).
+  down = dry; T=10, 100 and 300 by default), in the statistical family picked per model
+  (`platform_app/herhalingstijden.py`).
 - **Peilbuizen** (was *Stijghoogtes*):
   - *Kaart*: every series Databricks has (~670, from the data validation export) on a map, one marker
     per well; click one, or search by code, location name or vendor, to see its daily head with the
@@ -129,11 +129,10 @@ uv run streamlit run app.py
   `platform_app/stijghoogtes.py`). The zone is read from the well code (`…_BIKR_GMW_PB2_…`); wells
   without a zone token show as `onbekend`. Every view is in the URL, and Boxplots links to *Per dwarsprofiel*.
 - **Pastas** (`platform_app/pastas_pagina.py`):
-  - *Modellen*: every model of one data basis (unvalidated / validated) with EVP, R², RMSE, model checks
-    and the family per tail; pick one for observed vs. simulated head (optionally with the other
-    basis's model), the return levels of each family, and the **family pick** per tail (dry / wet);
-  - *Gevalideerd vs ongevalideerd*: the same series on both bases, fit statistics and T=10/100 levels
-    side by side with their differences.
+  - *Modellen*: every model (trained on validated data) with EVP, R², RMSE, model checks and the
+    family per tail; pick one for observed vs. simulated head, the return levels of each family,
+    and the **family pick** per tail (dry / wet);
+  - *Familie kiezen*: one model at a time, its fit and return-period plots and the pick per tail.
 - **Data validation**: Map, Review (now with *Correction*: one offset for every hour in a period),
   Overview, and *Data sources* (per series: blue = from the API, green = from `hl_cs_objecten`;
   an empty green cell is what still has to be linked)
@@ -179,7 +178,7 @@ the SQL):
    uncommented in `app.yaml`, the same switch as live heads;
 2. `USE CATALOG` on `waterkeringbeheer_prd` and `USE SCHEMA` on `jvanruitenbeek` for the app's
    service principal (catalog / schema owner);
-3. `SELECT` on the `unvalid_pastas_*` and `valid_pastas_*` tables the app reads (`fit_metrics`,
+3. `SELECT` on the `valid_pastas_*` tables the app reads (`fit_metrics`,
    `model_checks`, `simulations`, `evt_selection`, `return_levels`); the owner of those tables,
    i.e. whoever ran the notebooks, can grant this.
 
@@ -201,8 +200,8 @@ The **family pick** is saved like the review decisions: locally in
 2. In Databricks, `03_validated_to_delta` writes `validated_meting`: the approved hours with the
    same columns as the source `meting` (`meetreeks_id`, `tijdstempel`, `tijdstempel_utc`,
    `waarde` = raw + correction, `validatie_status` = 2), plus the raw value and the correction.
-3. Run the Pastas notebooks with `data_basis=validated`: they read `validated_meting` and write
-   `valid_pastas_*`, the same tables as `unvalid_pastas_*` from `data_basis=unvalidated`.
+3. Run the Pastas notebooks: they read `validated_meting` and write `valid_pastas_*`. There is no
+   run on unvalidated data: a model on it cannot be relied on.
 
 The standalone apps still run on their own: `boxplots/app.py` and
 `data_validation/streamlit_app.py`.

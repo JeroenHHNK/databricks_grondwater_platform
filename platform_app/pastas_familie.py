@@ -23,13 +23,13 @@ import streamlit as st
 
 from tarso_pipeline import results
 from tarso_pipeline.evt import EMPIRICAL_MAX_T
-from tarso_pipeline.paths import DATA_BASES, VALIDATED
+from tarso_pipeline.paths import VALIDATED
 
 from . import pastas_bron as bron
 from . import pastas_uitleg as uitleg
 from .pastas_pagina import _familiekeuze, _herkomst, _in_gebruik, _keuze, _label, _lees, _namen
 
-MODEL_KEY, BASIS_KEY, OPEN_KEY, GEBRUIKT_KEY = "pf_model", "pf_basis", "pf_alleen_open", "pf_gebruikt"
+MODEL_KEY, OPEN_KEY, GEBRUIKT_KEY = "pf_model", "pf_alleen_open", "pf_gebruikt"
 TABEL_KEY, TABEL_SLEUTELS = "pf_overzicht", "pf_overzicht_sleutels"
 STATUS = {0: "open", 1: "half", 2: "klaar"}
 
@@ -122,8 +122,7 @@ def render() -> None:
     st.title("Familie kiezen")
     st.caption("Loop de modellen langs en kies per staart de statistische familie op basis van de plots. "
                "De keuze geldt ook voor de herhalingstijden in de Boxplots.")
-    basis = st.segmented_control("Getraind op", list(DATA_BASES), default=VALIDATED, key=BASIS_KEY,
-                                 format_func=bron.BASIS_LABEL.get) or VALIDATED
+    basis = VALIDATED
 
     metrics = _lees(basis, "fit_metrics")
     if metrics.data.empty:
@@ -199,7 +198,6 @@ def render() -> None:
     st.markdown(f"#### Familie per staart (na T={EMPIRICAL_MAX_T})")
     levels = _lees(basis, "return_levels", rij.meetreeks_id).data
     if levels.empty:
-        st.info("Nog geen herhalingstijden voor dit model: draai `run_extremes.py` en `export_results.py` met "
-                "dezelfde `data_basis`.")
+        st.info("Nog geen herhalingstijden voor dit model: draai `run_extremes.py` en `export_results.py`.")
         return
     _familiekeuze(basis, rij, levels[levels["model_type"] == rij.model_type])

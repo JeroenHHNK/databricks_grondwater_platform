@@ -124,15 +124,15 @@ def test_an_unknown_artefact_kind_is_rejected():
         artefact_dir("/Volumes/a/run_26_10_15", "random_files")
 
 
-def test_both_data_bases_write_the_same_tables_under_their_own_prefix():
+def test_only_validated_data_is_a_training_basis():
     from tarso_pipeline import paths
 
+    assert paths.DATA_BASES == (paths.VALIDATED,)
     for kind in paths.TABLE_KINDS:
         valid = paths.output_table(paths.VALIDATED, kind)
-        unvalid = paths.output_table(paths.UNVALIDATED, kind)
         assert valid == f"waterkeringbeheer_prd.jvanruitenbeek.valid_pastas_{kind}"
-        assert unvalid == f"waterkeringbeheer_prd.jvanruitenbeek.unvalid_pastas_{kind}"
-    assert paths.source_table(paths.UNVALIDATED) == paths.SOURCE_TABLE
+    with pytest.raises(ValueError):
+        paths.output_table("unvalidated", "fit_metrics")
     assert paths.source_table(paths.VALIDATED).endswith(".validated_meting")
     assert paths.basis_volume("/Volumes/x/", paths.VALIDATED) == "/Volumes/x/valid_pastas"
     with pytest.raises(ValueError):

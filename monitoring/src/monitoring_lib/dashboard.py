@@ -31,6 +31,8 @@ from monitoring_lib.lvdash import (
 GROEN, GEEL, ROOD, GRIJS, BLAUW = "#2E9E44", "#F2C200", "#D62728", "#A0A0A0", "#1F77B4"
 STATUS_KLEUREN = {"ok": GROEN, "stil > 24 uur": GEEL, "stil > 7 dagen": ROOD, "nooit data": GRIJS}
 PASTAS_KLEUREN = {sql.KLEUR_GROEN: GROEN, sql.KLEUR_GEEL: GEEL, sql.KLEUR_ROOD: ROOD, sql.KLEUR_GRIJS: GRIJS}
+MODEL_STATUS_KLEUREN = {sql.STATUS_NIET_GEVALIDEERD: GRIJS, sql.STATUS_GEEN_MODEL: BLAUW,
+                        sql.STATUS_MODEL_GOED: GROEN, sql.STATUS_MODEL_AFGEKEURD: ROOD}
 UPTIME_DOEL_PCT = 95.0   # the contract target line; change here
 TOP = 30                 # bars per "top" chart
 
@@ -185,7 +187,7 @@ SELECT s.reeks_label, s.cs_naam, s.leverancier, s.status, CAST(s.laatste_meting 
        CASE WHEN s.gevalideerd THEN 'ja' ELSE 'nee' END                      AS gevalideerd,
        coalesce(s.gevalideerd_pct, 0)                                        AS gevalideerd_pct,
        CASE WHEN s.heeft_valid_model THEN 'ja' ELSE 'nee' END                AS valid_pastas_model,
-       p.valid_model, p.valid_r2, p.unvalid_r2, p.status_kleur,
+       p.valid_model, p.valid_r2, p.status_kleur, p.model_status,
        CASE WHEN s.metadata_compleet THEN 'ja' ELSE 'nee' END                AS metadata_compleet,
        s.begin_filter, s.eind_filter, s.bovenkant_peilbuis, s.uren_7d, s.uptime_7d_pct,
        coalesce(f.verdacht_totaal, 0) AS verdachte_uren
@@ -194,7 +196,7 @@ LEFT JOIN {pseries} p ON p.meetreeks_id = s.meetreeks_id
 LEFT JOIN {flags} f ON f.meetreeks_id = s.meetreeks_id
 WHERE s.meetreeks_keuze = :meetreeks""",
                 ["reeks_label", "cs_naam", "leverancier", "status", "laatste_meting", "soort", "gevalideerd",
-                 "gevalideerd_pct", "valid_pastas_model", "valid_model", "valid_r2", "unvalid_r2", "status_kleur",
+                 "gevalideerd_pct", "valid_pastas_model", "valid_model", "valid_r2", "status_kleur", "model_status",
                  "metadata_compleet", "begin_filter", "eind_filter", "bovenkant_peilbuis", "uren_7d",
                  "uptime_7d_pct", "verdachte_uren"], meetreeks),
         Dataset("r_dag", "Reeks: daggemiddelden", f"""
@@ -251,24 +253,23 @@ WHERE s.meetreeks_keuze = :meetreeks""", ["flag", "totaal", "laatste_7_dagen", "
         # --- page 4: Pastas -----------------------------------------------------------
         Dataset("p_totalen", "Pastas: totalen", f"""
 SELECT count_if(valid_model IS NOT NULL)                AS valid_modellen,
-       count_if(unvalid_model IS NOT NULL)              AS unvalid_modellen,
        count_if(status_kleur = '{sql.KLEUR_GROEN}')     AS groen,
        count_if(status_kleur = '{sql.KLEUR_GEEL}')      AS geel,
        count_if(status_kleur = '{sql.KLEUR_ROOD}')      AS rood,
        count_if(status_kleur = '{sql.KLEUR_GRIJS}')     AS grijs,
        count_if(lat IS NULL)                            AS zonder_coordinaten
-FROM {pseries}""", ["valid_modellen", "unvalid_modellen", "groen", "geel", "rood", "grijs", "zonder_coordinaten"]),
+FROM {pseries}""", ["valid_modellen", "groen", "geel", "rood", "grijs", "zonder_coordinaten"]),
         Dataset("p_kaart", "Pastas: kaart", f"""
-SELECT reeks_label, cs_naam, lat, lon, status_kleur, unvalid_klasse,
-       unvalid_model, unvalid_r2, valid_model, valid_r2, valid_r2_holdout, valid_t95_dagen, valid_rmse,
+SELECT reeks_label, cs_naam, lat, lon, status_kleur, model_status, valid_model, valid_r2, valid_r2_holdout, valid_t95_dagen, valid_rmse,
        keuze, modellen_ok,
        CASE WHEN pass_rsq THEN 'ja' WHEN NOT pass_rsq THEN 'nee' END    AS check_r2,
        CASE WHEN pass_memory THEN 'ja' WHEN NOT pass_memory THEN 'nee' END AS check_responstijd,
        CASE WHEN pass_bounds THEN 'ja' WHEN NOT pass_bounds THEN 'nee' END AS check_parametergrenzen
 FROM {pseries} WHERE lat IS NOT NULL""",
-                ["reeks_label", "cs_naam", "lat", "lon", "status_kleur", "unvalid_klasse", "unvalid_model",
-                 "unvalid_r2", "valid_model", "valid_r2", "valid_r2_holdout", "valid_t95_dagen", "valid_rmse",
+                ["reeks_label", "cs_naam", "lat", "lon", "status_kleur", "model_status", "valid_model", "valid_r2", "valid_r2_holdout", "valid_t95_dagen", "valid_rmse",
                  "keuze", "modellen_ok", "check_r2", "check_responstijd", "check_parametergrenzen"]),
+        Dataset("p_status", "Pastas: validatie en model per reeks", f"""
+SELECT model_status, count(*) AS reeksen FROM {pseries} GROUP BY 1""", ["model_status", "reeksen"]),
         Dataset("p_kleur", "Pastas: reeksen per kleur", f"""
 SELECT status_kleur, coalesce(valid_model, 'geen') AS valid_model, count(*) AS reeksen
 FROM {pseries} GROUP BY 1, 2""", ["status_kleur", "valid_model", "reeksen"]),
@@ -365,7 +366,7 @@ Flags zijn de checks van de validatie-app (`local_validation/checks.py`): v1 bui
                         "worden mee getoond.", (6, 0, 6, 2)),
         table("tb_info", "r_info", ["reeks_label", "cs_naam", "soort", "leverancier", "status", "laatste_meting",
                                     "gevalideerd", "gevalideerd_pct", "valid_pastas_model", "valid_model",
-                                    "valid_r2", "unvalid_r2", "status_kleur", "metadata_compleet", "begin_filter",
+                                    "valid_r2", "status_kleur", "model_status", "metadata_compleet", "begin_filter",
                                     "eind_filter", "bovenkant_peilbuis", "uptime_7d_pct", "verdachte_uren"],
               "Kenmerken", (0, 2, 12, 3)),
         line("l_dag", "r_dag", "datum", "waarde", "Stijghoogte (m NAP), daggemiddelden", (0, 5, 12, 9),
@@ -380,8 +381,10 @@ Flags zijn de checks van de validatie-app (`local_validation/checks.py`): v1 bui
     p4 = Page("pastas", "Pastas", [
         text("t_pastas", """
 ## Pastas-modellen
-Per reeks het model dat gebruikt wordt (handmatige keuze, anders de automatische keuze, anders Tarso).
-Gevalideerde kaart: **groen** haalt R2 >= 0,7, de responstijd (t95) en de parametergrenzen; **geel** heeft een R2
+Modellen worden alleen op gevalideerde data getraind. Per reeks het model dat gebruikt wordt (handmatige keuze,
+anders de automatische keuze, anders Tarso). Links: elke sensorreeks met data, als niet gevalideerd, gevalideerd
+zonder model, of gevalideerd met een model dat de checks haalt (goedgekeurd, groen) of niet (afgekeurd, geel of rood).
+Kaart: **groen** haalt R2 >= 0,7, de responstijd (t95) en de parametergrenzen; **geel** heeft een R2
 maar faalt een van die checks; **rood** niet geaccepteerd (fit mislukt, loopt weg in de extremen of geen model
 bruikbaar); **grijs** nog geen gevalideerde data of model. *modellen_ok* = hoeveel van de modeltypen de checks halen.""",
              (0, 0, 12, 3)),
@@ -392,11 +395,10 @@ bruikbaar); **grijs** nog geen gevalideerde data of model. *modellen_ok* = hoeve
         counter("c_grijs", "p_totalen", "sum(grijs)", "Grijs", (8, 3, 2, 3)),
         counter("c_zonder", "p_totalen", "sum(zonder_coordinaten)", "Niet op de kaart (geen coordinaten)",
                 (10, 3, 2, 3)),
-        symbol_map("m_unvalid", "p_kaart", "Pastas op ongevalideerde data (R2)", (0, 6, 6, 10), color="unvalid_r2",
-                   extra=["reeks_label", "cs_naam", "unvalid_model", "unvalid_r2", "valid_r2"],
-                   quantitative={"min": 0, "mid": 0.7, "max": 1}),
+        bar("b_status", "p_status", "model_status", "reeksen", "Sensorreeksen: gevalideerd, model, goedgekeurd",
+            (0, 6, 6, 10), color="model_status", horizontal=False, color_mappings=MODEL_STATUS_KLEUREN),
         symbol_map("m_valid", "p_kaart", "Pastas op gevalideerde data", (6, 6, 6, 10), color="status_kleur",
-                   extra=["reeks_label", "cs_naam", "valid_model", "valid_r2", "unvalid_r2", "valid_r2_holdout",
+                   extra=["reeks_label", "cs_naam", "model_status", "valid_model", "valid_r2", "valid_r2_holdout",
                           "valid_t95_dagen", "valid_rmse", "check_r2", "check_responstijd",
                           "check_parametergrenzen", "modellen_ok", "keuze"],
                    color_mappings=PASTAS_KLEUREN),

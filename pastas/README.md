@@ -31,16 +31,11 @@ meting (raw) or validated_meting (reviewed)        KNMI 249 Berkhout P + Makkink
 
 ## Which data
 
-### Heads (`data_basis`)
+### Heads: validated data only
 
-Every notebook has a `data_basis` widget. Everything it reads and writes follows from it (`tarso_pipeline.paths`).
+The models train on `waterkeringbeheer_prd.jvanruitenbeek.validated_meting`: only the hours approved in the data validation review, with corrections applied (see [`data_validation/README.md`](../data_validation/README.md)). They write the `valid_pastas_<kind>` tables and put their artefacts in `…/pastas_pipeline/valid_pastas/run_yy_mm_dd/` (`tarso_pipeline.paths`).
 
-| `data_basis` | reads | tables | artefacts on the volume |
-|---|---|---|---|
-| `unvalidated` (default) | `gold_prd.hl_grondwaterpeilmeting.meting`: every row with a value, whatever its `validatie_status` | `unvalid_pastas_<kind>` | `…/pastas_pipeline/unvalid_pastas/run_yy_mm_dd/` |
-| `validated` | `waterkeringbeheer_prd.jvanruitenbeek.validated_meting`: only the hours approved in the data validation review, with corrections applied (see [`data_validation/README.md`](../data_validation/README.md)) | `valid_pastas_<kind>` | `…/pastas_pipeline/valid_pastas/run_yy_mm_dd/` |
-
-- **Same shape:** both sets of tables are identical in shape, so the two bases compare row for row (app: *Pastas → Gevalideerd vs ongevalideerd*).
+- **No unvalidated run:** a model on the raw source cannot be relied on, so that option (`data_basis=unvalidated`, the `unvalid_pastas_*` tables) was removed. A series gets a model once it is reviewed.
 - **Cleaning:** duplicate timestamps are averaged and the series is resampled to daily means (`clean.py`).
 - **Minimum length:** a series must span at least `min_days` = 365 days and have `min_obs` = 100 daily values. A Tarso fit needs a full seasonal cycle.
 
@@ -189,7 +184,7 @@ None of these numbers includes the uncertainty of the model itself, which was ca
 
 ## Tables in our workspace
 
-All in `waterkeringbeheer_prd.jvanruitenbeek`, once per basis: `<prefix>` = `unvalid_pastas` or `valid_pastas`.
+All in `waterkeringbeheer_prd.jvanruitenbeek`, with `<prefix>` = `valid_pastas`.
 
 Every run appends with its own `run_id`, so old runs stay. Readers take the latest run per series and model type (`tarso_pipeline.results.latest_run_sql`).
 
@@ -243,17 +238,17 @@ As one job:
 ### On Databricks, step by step
 
 1. **Pull** the Git folder (branch `development`), so the code, `config/`, the review stores and `data/forcing/` are current.
-2. **`03_validated_to_delta`** (data validation): rebuilds `validated_meting` from the pushed review stores. Only for `data_basis=validated`.
+2. **`03_validated_to_delta`** (data validation): rebuilds `validated_meting` from the pushed review stores: the models train on it.
 3. **`build_manifest`**: the series that are long enough.
 4. **`fit_pastas_models`**: every model type per series. Run it with `limit_series=1` the first time. Leave `model_types`, `holdout` and `min_days` blank (they come from `config/model_settings.toml`). Check the printed input paths (see [Where Databricks finds the inputs](#where-databricks-finds-the-inputs)).
 5. **`run_extremes`**: IMPREX, return levels and the pick. It needs the IMPREX members (`imprex_dir`).
 6. **`export_results`**: copies the latest results to `results_export/` in the Git folder. Commit and push them from the Git-folder UI, so the app sees them.
 7. After picks in the app: **`load_family_choice`** (and `plot_models_in_use` for the figures of a newly picked model).
 
-Give every notebook the same `data_basis` (the notebooks default to `unvalidated`) and `run_folder`. The pipeline installs `pastas==1.12.*` with `%pip` on the cluster's pandas 2.
+Give every notebook the same `run_folder`. The pipeline installs `pastas==1.12.*` with `%pip` on the cluster's pandas 2.
 
 Settings:
-- **Same parameters:** give every task the same `data_basis` and `run_folder`. The run folder defaults to today's date, so a job that crosses midnight would otherwise split.
+- **Same parameters:** give every task the same `run_folder`. The run folder defaults to today's date, so a job that crosses midnight would otherwise split.
 - **Saving and resuming:** the fit writes its results every `write_every` series (default 25). If a run stops, rerun it with the same `run_id` and `run_folder`; series that already have rows for that run are skipped. `<prefix>_simulations` keeps the newest `keep_simulation_runs` (3) runs per series and model type.
 - **First run:** run the fit with `limit_series=1` first. The `WRITE VOLUME` grant is separate from the table grant, and the notebook probes it with a throwaway file before fitting.
 - **Widgets:** `model_types` (comma-separated), `noise` (`none`/`ar1`/`arma`), `holdout` and `min_days` are widgets on the fit notebook. Left blank, `model_types`, `holdout` and `min_days` take their value from [`config/model_settings.toml`](config/model_settings.toml).
@@ -310,7 +305,7 @@ src/tarso_pipeline/
   overrides.py     config/series_overrides.csv: exceptions for one series
   results.py       latest run per series, the levels per pick (shared with the app)
   model_plots.py   figures of the models in use
-  paths.py         every table name, volume path and the data_basis switch
+  paths.py         every table name and volume path
 notebooks/          see "Running it"
 config/             model_settings.toml, series_overrides.csv (see config/README.md)
 scripts/            run_local.py, check_knmi.py, build_forcing_sources.py (radar, lake, pressure)
@@ -328,11 +323,13 @@ tests/              pytest (no Spark; -m "not slow" skips the real fits)
 - **Source names:** source columns are never renamed (`meetreeks_id`, `waarde`, `tijdstempel`, `validatie_status`). An alias is used only for a value the source does not have (`n_values`, `span_days`, `series_name`). `tests/test_meting.py` enforces this.
 - **`series_name`:** `series_<first 24 hex of meetreeks_id>`. It is a label for files and folders, not a key; the full `meetreeks_id` is on every row.
 - **`gold_prd` is read-only:** all output goes to `waterkeringbeheer_prd.jvanruitenbeek` and the `misc_files` volume (`paths.py`).
-- **Old table names:** the tables used to be called `pastas_<kind>`. Rename them once to keep that history as the unvalidated basis:
+- **Old tables:** the code no longer reads or writes `unvalid_pastas_*` (nor the older `pastas_<kind>`). Drop them once, after a last look, by whoever owns them:
   ```sql
-  ALTER TABLE waterkeringbeheer_prd.jvanruitenbeek.pastas_fit_metrics  RENAME TO waterkeringbeheer_prd.jvanruitenbeek.unvalid_pastas_fit_metrics;
-  ALTER TABLE waterkeringbeheer_prd.jvanruitenbeek.pastas_model_checks RENAME TO waterkeringbeheer_prd.jvanruitenbeek.unvalid_pastas_model_checks;
-  -- likewise pastas_series_manifest, pastas_evt_selection, pastas_extremes_summary
+  SHOW TABLES IN waterkeringbeheer_prd.jvanruitenbeek LIKE 'unvalid_pastas_*';
+  DROP VIEW  IF EXISTS waterkeringbeheer_prd.jvanruitenbeek.unvalid_pastas_return_levels_chosen;
+  DROP TABLE IF EXISTS waterkeringbeheer_prd.jvanruitenbeek.unvalid_pastas_fit_metrics;
+  -- likewise every other unvalid_pastas_<kind> SHOW TABLES lists
   ```
+  Their files on the volume are in `…/pastas_pipeline/unvalid_pastas/`.
 
 Background on the source schema, permissions and the location registry: [`../docs/`](../docs/), in particular `DATABRICKS_HANDOFF.md` §2.0 and `DATABRICKS_PERMISSIONS.md`.

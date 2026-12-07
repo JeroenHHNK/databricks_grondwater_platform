@@ -75,8 +75,7 @@ def validated_hours_sql(validated_table: str | None) -> str:
     """
 
 
-def series_status_sql(as_of: dt.date, valid_fit_metrics: str | None = None,
-                      unvalid_fit_metrics: str | None = None) -> str:
+def series_status_sql(as_of: dt.date, valid_fit_metrics: str | None = None) -> str:
     """One row per series that has measurements: supplier, match, metadata, data flow, status."""
     today = _date(as_of)
 
@@ -97,8 +96,7 @@ def series_status_sql(as_of: dt.date, valid_fit_metrics: str | None = None,
             FROM {HOURLY_VIEW} GROUP BY meetreeks_id
         ),
         val AS (SELECT meetreeks_id, count(*) AS uren_gevalideerd FROM {VALIDATED_VIEW} GROUP BY meetreeks_id),
-        pv AS ({fitted(valid_fit_metrics, "heeft_valid_model")}),
-        pu AS ({fitted(unvalid_fit_metrics, "heeft_unvalid_model")})
+        pv AS ({fitted(valid_fit_metrics, "heeft_valid_model")})
         SELECT
             c.meetreeks_id,
             c.code,
@@ -143,14 +141,12 @@ def series_status_sql(as_of: dt.date, valid_fit_metrics: str | None = None,
             round(coalesce(v.uren_gevalideerd, 0) / nullif(f.uren_totaal, 0) * 100, 1)
                                                                          AS gevalideerd_pct,
             coalesce(pv.heeft_valid_model, false)                        AS heeft_valid_model,
-            coalesce(pu.heeft_unvalid_model, false)                      AS heeft_unvalid_model,
             {today}                                                      AS as_of
         FROM {CATALOG_VIEW} c
         LEFT JOIN {OBJECT} o ON o.id = c.object_id
         LEFT JOIN flow f ON f.meetreeks_id = c.meetreeks_id
         LEFT JOIN val v ON v.meetreeks_id = c.meetreeks_id
         LEFT JOIN pv ON pv.meetreeks_id = c.meetreeks_id
-        LEFT JOIN pu ON pu.meetreeks_id = c.meetreeks_id
     """
 
 
@@ -286,7 +282,7 @@ def checks_pivot_sql(model_checks: str) -> str:
 
 def pastas_models_sql(prefix: str, tables: dict[str, bool], catalog: str, schema: str,
                       fit_columns: set[str] | None = None) -> str:
-    """Every model type of every series of one basis (``valid_pastas``/``unvalid_pastas``).
+    """Every model type of every series of the Pastas tables with this prefix (``valid_pastas``).
 
     ``tables`` says which of ``fit_metrics``, ``model_checks``, ``model_selection`` and
     ``model_in_use`` exist. In use: the ``model_in_use`` view (a person's pick first), else
@@ -359,39 +355,55 @@ KLEUR_GROEN, KLEUR_GEEL, KLEUR_ROOD, KLEUR_GRIJS = (
     "groen: haalt de checks", "geel: R2, maar een check faalt",
     "rood: niet geaccepteerd", "grijs: nog geen gevalideerd model")
 
+# Validation and model per series (``model_status``), in legend order.
+STATUS_NIET_GEVALIDEERD, STATUS_GEEN_MODEL, STATUS_MODEL_GOED, STATUS_MODEL_AFGEKEURD = (
+    "niet gevalideerd", "gevalideerd, geen model",
+    "gevalideerd, model goedgekeurd", "gevalideerd, model afgekeurd")
+
 
 def pastas_series_sql(models_table: str, status_table: str) -> str:
-    """One row per series that has any Pastas fit: the model in use of each basis and the colour.
+    """One row per sensor series with data (and per series with a fit): the model in use, the colour.
 
-    Colour (validated map): gray = no validated fit; red = the validated model in use failed,
-    ran away in the extremes or is not eligible; yellow = it has an R2 but fails R2 >= 0.7,
-    the response memory (t95) or the parameter bounds; green = it passes all three.
+    Models are trained on validated data only (``valid_pastas``).
+
+    Colour (map): gray = no validated model; red = the model in use failed, ran away in the
+    extremes or is not eligible; yellow = it has an R2 but fails R2 >= 0.7, the response
+    memory (t95) or the parameter bounds; green = it passes all three.
+
+    ``model_status``: not validated; validated without a model; validated with a model that
+    passes (green); validated with a model that does not (yellow or red).
     """
-    models = _name(models_table)
+    models, status = _name(models_table), _name(status_table)
     return f"""
         WITH v AS (SELECT * FROM {models} WHERE basis = 'valid_pastas' AND in_gebruik),
-        u AS (SELECT * FROM {models} WHERE basis = 'unvalid_pastas' AND in_gebruik),
         n AS (SELECT meetreeks_id, count_if(haalt_checks) AS n_modellen_ok, count(*) AS n_modellen
               FROM {models} WHERE basis = 'valid_pastas' GROUP BY meetreeks_id),
-        ids AS (SELECT meetreeks_id FROM v UNION SELECT meetreeks_id FROM u)
+        ids AS (SELECT meetreeks_id FROM {status} WHERE NOT is_handwaarneming AND uren_totaal > 0
+                UNION SELECT meetreeks_id FROM v),
+        k AS (
+            SELECT i.meetreeks_id,
+                   CASE WHEN v.meetreeks_id IS NULL                                   THEN '{KLEUR_GRIJS}'
+                        WHEN NOT coalesce(v.success, false) OR coalesce(v.runaway, false)
+                             OR v.eligible = false OR v.r2 IS NULL                     THEN '{KLEUR_ROOD}'
+                        WHEN v.haalt_checks                                            THEN '{KLEUR_GROEN}'
+                        ELSE '{KLEUR_GEEL}' END                                        AS status_kleur
+            FROM ids i LEFT JOIN v ON v.meetreeks_id = i.meetreeks_id
+        )
         SELECT i.meetreeks_id,
                s.reeks_label, s.cs_code, s.cs_naam, s.leverancier, s.lon, s.lat, s.gevalideerd,
-               u.model_type AS unvalid_model, round(u.r2, 3) AS unvalid_r2,
                v.model_type AS valid_model,   round(v.r2, 3) AS valid_r2,
                round(v.r2_holdout, 3) AS valid_r2_holdout,
                round(v.rmse, 3) AS valid_rmse, round(v.t95_days, 0) AS valid_t95_dagen,
                v.pass_rsq, v.pass_memory, v.pass_bounds, v.pass_gain, v.bron AS keuze,
                concat(coalesce(n.n_modellen_ok, 0), ' van ', coalesce(n.n_modellen, 0)) AS modellen_ok,
-               CASE WHEN v.meetreeks_id IS NULL                                   THEN '{KLEUR_GRIJS}'
-                    WHEN NOT coalesce(v.success, false) OR coalesce(v.runaway, false)
-                         OR v.eligible = false OR v.r2 IS NULL                     THEN '{KLEUR_ROOD}'
-                    WHEN v.haalt_checks                                            THEN '{KLEUR_GROEN}'
-                    ELSE '{KLEUR_GEEL}' END                                        AS status_kleur,
-               CASE WHEN u.r2 IS NULL THEN 'geen model'
-                    WHEN u.r2 >= 0.7 THEN 'R2 >= 0.7' ELSE 'R2 < 0.7' END          AS unvalid_klasse
+               k.status_kleur,
+               CASE WHEN k.status_kleur = '{KLEUR_GROEN}'                         THEN '{STATUS_MODEL_GOED}'
+                    WHEN v.meetreeks_id IS NOT NULL                               THEN '{STATUS_MODEL_AFGEKEURD}'
+                    WHEN coalesce(s.gevalideerd, false)                           THEN '{STATUS_GEEN_MODEL}'
+                    ELSE '{STATUS_NIET_GEVALIDEERD}' END                          AS model_status
         FROM ids i
+        JOIN k ON k.meetreeks_id = i.meetreeks_id
         LEFT JOIN v ON v.meetreeks_id = i.meetreeks_id
-        LEFT JOIN u ON u.meetreeks_id = i.meetreeks_id
         LEFT JOIN n ON n.meetreeks_id = i.meetreeks_id
-        LEFT JOIN {_name(status_table)} s ON s.meetreeks_id = i.meetreeks_id
+        LEFT JOIN {status} s ON s.meetreeks_id = i.meetreeks_id
     """

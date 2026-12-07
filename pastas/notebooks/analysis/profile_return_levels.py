@@ -20,7 +20,6 @@
 
 # COMMAND ----------
 
-dbutils.widgets.dropdown("data_basis", "validated", ["unvalidated", "validated"], "Trained on")
 dbutils.widgets.text("return_periods", "10,100,300", "Return periods (years)")
 dbutils.widgets.text("output_catalog", "waterkeringbeheer_prd", "Output catalog")
 dbutils.widgets.text("output_schema", "jvanruitenbeek", "Output schema")
@@ -55,12 +54,12 @@ from pyspark.sql import functions as F  # noqa: E402
 from modules import databricks_reeksen  # noqa: E402
 from platform_app.herhalingstijden_data import profiel_tabel  # noqa: E402
 from platform_app.stijghoogtes_data import catalogus  # noqa: E402
-from tarso_pipeline.paths import output_table  # noqa: E402
+from tarso_pipeline.paths import VALIDATED, output_table  # noqa: E402
 from tarso_pipeline.results import (  # noqa: E402
     chosen_levels, family_choice_path, latest_run_sql, read_family_choice, with_periods)
 from tarso_pipeline.selection import model_choice_path, model_in_use, read_model_choice  # noqa: E402
 
-BASIS = dbutils.widgets.get("data_basis")
+BASIS = VALIDATED  # models are trained on validated data only
 PERIODS = sorted({int(t) for t in dbutils.widgets.get("return_periods").replace(" ", "").split(",") if t})
 CATALOG = dbutils.widgets.get("output_catalog").strip()
 SCHEMA = dbutils.widgets.get("output_schema").strip()

@@ -6,13 +6,8 @@ The AI/BI (Lakeview) dashboards of the groundwater platform. They are kept in gi
 |---|---|---|---|
 | `Grondwater_Monitoring.lvdash.json` | **current**, generated | data flow, data quality, single series, Pastas models | the `monitoring_*` tables (daily job), plus `validated_meting` and `valid_pastas_simulations` |
 | `MOAD.lvdash.json` | older, hand-made | inventory in `hl_cs_objecten`, Fugro/Wiertsema API delivery and quality, maps | `gold_prd` live (`meting`, `meetreeks`, `object`, `meetlocatie`) |
-| `Pastas_Dashboard.lvdash.json` | older, hand-made | map of the Tarso fits of the latest unvalidated run | `unvalid_pastas_fit_metrics` / `unvalid_pastas_model_checks` |
 
-`Grondwater_Monitoring` replaces the other two:
-- **Live scans:** MOAD's pages scan `meting` live on every refresh. The monitoring dashboard reads small tables that a job builds once a day.
-- **Pastas tables:** the Pastas dashboard shows only Tarso on the unvalidated basis.
-
-The older two are kept until the new one has been checked on Databricks.
+`Grondwater_Monitoring` replaces MOAD: MOAD's pages scan `meting` live on every refresh, while the monitoring dashboard reads small tables that a job builds once a day. MOAD is kept until the new one has been checked on Databricks. (The older `Pastas_Dashboard`, a map of the Tarso fits on unvalidated data, was removed with the unvalidated models.)
 
 All tables live in `waterkeringbeheer_prd.jvanruitenbeek`. The source `gold_prd` is read-only and is never written.
 
@@ -44,7 +39,7 @@ KNMI forcing CSV   ─┘  monitoring/notebooks/build_monitoring_tables.py
 | every page empty or "table not found" | the job has not run yet in this workspace | run `build_monitoring_tables` once by hand ([monitoring/README.md](../monitoring/README.md#first-time-on-databricks)) |
 | yesterday missing | the job ran before the source was loaded, or failed | check the job run; rerun it |
 | "geen actuele KNMI-data" | the forcing CSV ends before yesterday | refresh it on a laptop (`pastas/scripts/check_knmi.py`), push, pull |
-| a series gray on the Pastas map | no validated data or no validated model | review it, run `03`, then the Pastas chain with `data_basis=validated` |
+| a series gray on the Pastas map | no validated data or no validated model | review it, run `03`, then the Pastas chain |
 | a widget broken after a UI edit | the JSON and `dashboard.py` disagree | copy the edit into `dashboard.py` and rebuild (below) |
 
 ## Grondwater_Monitoring
@@ -119,14 +114,19 @@ KNMI forcing CSV on the volume (station 249 Berkhout) ────────�
 - **Hourly detail:** the last 30 days hourly and the series' flag counts.
 
 **4. Pastas: are the models usable?**
-- **Unvalidated map:** the model in use on the raw data, coloured by R² (≥ 0.7 or not).
-- **Validated map:** the model in use on the validated data, coloured by the rule below.
-  - **Hover:** validated and unvalidated R², model type, response time t95, RMSE, holdout R², who picked the model, and how many of the model types pass.
+Models are trained on validated data only.
+- **Validation and model chart:** every sensor series with data, counted in four groups:
+  - **niet gevalideerd** (gray): no approved hours yet, so no model;
+  - **gevalideerd, geen model** (blue): reviewed, but no model yet (not fitted since, or too short: < 365 days);
+  - **gevalideerd, model goedgekeurd** (green): the model in use passes R², memory and bounds;
+  - **gevalideerd, model afgekeurd** (red): the model in use is yellow or red on the map.
+- **Map:** every sensor series with a position, coloured by the rule below.
+  - **Hover:** the group above, R², model type, response time t95, RMSE, holdout R², who picked the model, and how many of the model types pass.
 - **All validated models:** a table with every model type of every validated series and its checks (`pass_rsq`, `pass_memory`, `pass_bounds`, `pass_gain`), tier, reason and whether it was selected.
 
 | colour | meaning | what to do |
 |---|---|---|
-| **grijs** (gray) | no validated data or no validated model | review the series first (data validation), then fit with `data_basis=validated` |
+| **grijs** (gray) | no validated data or no validated model | review the series first (data validation), then run the Pastas notebooks |
 | **rood** (red) | validated, but not accepted: the fit failed, the model ran away in the extremes (T=100 more than 1.5 m outside the measured range), or no model type is eligible | look at the data and the fit; this series has no usable model |
 | **geel** (yellow) | has an R², but fails at least one of R² ≥ 0.7, response memory (t95 < half the calibration period) or parameter bounds | **review**: check the fit in the app (*Pastas → Modellen*), pick another model type or accept it knowingly |
 | **groen** (green) | the model in use passes all three checks | usable |
@@ -147,12 +147,6 @@ Hand-built in the Databricks UI. Its pages:
 - **`Kaartje`:** maps.
 
 Everything is computed live from `gold_prd`. The monitoring dashboard took its ideas (trend vs 14-day baseline, wet/dry index, delivery heatmap) and computes them in the daily job instead.
-
-## Pastas_Dashboard (older)
-
-One map page of the Tarso fits of the latest unvalidated run, joined to `meetlocatie` for positions.
-
-It reads `unvalid_pastas_fit_metrics` and `unvalid_pastas_model_checks`; before beta 0.1 it read the old names `pastas_*`. Its `pastas_fit_map_2` dataset pivots the checks on the labels the pipeline writes (`t95…`, `Bounds…`). It has no validated basis and no model pick: the Pastas page of `Grondwater_Monitoring` replaces it, and it can go once that page is checked on Databricks.
 
 ## Adding or changing a dashboard
 

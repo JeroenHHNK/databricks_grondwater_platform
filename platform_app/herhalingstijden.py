@@ -21,7 +21,7 @@ import streamlit as st
 from pandas import DataFrame
 
 from tarso_pipeline import results
-from tarso_pipeline.paths import DATA_BASES, VALIDATED
+from tarso_pipeline.paths import VALIDATED
 
 from . import pastas_bron as bron
 from .herhalingstijden_data import MODEL_TYPE, punten  # noqa: F401 - punten is part of this API
@@ -101,14 +101,12 @@ def in_profiel(figuren, project: str, profiel_id: str):
     """Controls above the Boxplots plot; returns `figuren` with the return levels added (or as is)."""
     from .pastas_pagina import _in_gebruik, _keuze, _lees
 
-    k1, k2, k3 = st.columns([1, 2, 2], vertical_alignment="bottom")
+    k1, k3 = st.columns([1, 4], vertical_alignment="bottom")
     aan = k1.toggle("Herhalingstijden", value=True, help="Uit de Pastas-modellen van de peilbuizen in dit "
                     "dwarsprofiel, in de statistische familie die per staart is gekozen (Pastas → Familie kiezen).")
     if not aan:
         return figuren
-    basis = k2.segmented_control("Pastas getraind op", list(DATA_BASES), default=VALIDATED,
-                                 format_func=lambda b: bron.BASIS_LABEL[b].split(" (")[0], key="bp_herh_basis") \
-        or VALIDATED
+    basis = VALIDATED
     lv = _lees(basis, "return_levels")
     if lv.data.empty:
         st.caption(f"Geen herhalingstijden ({bron.BASIS_LABEL[basis].lower()}): "

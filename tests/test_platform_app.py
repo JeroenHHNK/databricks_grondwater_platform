@@ -124,13 +124,15 @@ def test_controleer_reports_missing_read_grant_with_sql():
 
 
 def test_controleer_checks_the_pastas_tables_that_exist():
-    cursor = _Cursor(tabellen=["validated_meting", "valid_pastas_fit_metrics", "unvalid_pastas_fit_metrics"],
-                     weiger=["unvalid_pastas_fit_metrics"])
+    cursor = _Cursor(tabellen=["validated_meting", "valid_pastas_fit_metrics", "valid_pastas_model_checks",
+                               "unvalid_pastas_fit_metrics"],
+                     weiger=["valid_pastas_model_checks"])
     _, uit = toegang.controleer(cursor, "cat.schema")
     fout = [u for u in uit if not u.gelukt]
-    assert [u.controle for u in fout] == ["Lezen: cat.schema.unvalid_pastas_fit_metrics"]
-    assert fout[0].oplossing == "GRANT SELECT ON TABLE cat.schema.unvalid_pastas_fit_metrics TO `app-sp-123`;"
+    assert [u.controle for u in fout] == ["Lezen: cat.schema.valid_pastas_model_checks"]
+    assert fout[0].oplossing == "GRANT SELECT ON TABLE cat.schema.valid_pastas_model_checks TO `app-sp-123`;"
     assert any(u.controle == "Lezen: cat.schema.valid_pastas_fit_metrics" and u.gelukt for u in uit)
+    assert not any("unvalid_pastas" in u.controle for u in uit)          # an old table is not checked
     assert "valid_pastas_return_levels" in uit[-1].detail                 # not there yet: one line
 
 
