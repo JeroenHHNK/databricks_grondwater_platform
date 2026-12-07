@@ -13,8 +13,11 @@ De stijghoogtes (daggemiddelden, één gekozen meetreeks per peilbuis; zie
 het SQL warehouse, als `DATABRICKS_WAREHOUSE_ID` is ingesteld. Anders, of als
 dat mislukt, toont hij de export in `input_data/databricks_export/`.
 
-Het gekozen dwarsprofiel staat in de URL (`?profiel=BE_0072`), zodat een link
-naar een profiel te delen is.
+Per dwarsprofiel kies je gevalideerde of ongevalideerde (ruwe) stijghoogtes
+(`modules/gevalideerd.py`); de keuze staat groot boven de plot en in de figuren zelf.
+
+Het gekozen dwarsprofiel en de soort data staan in de URL
+(`?profiel=BE_0072&data=gevalideerd`), zodat een link naar een profiel te delen is.
 """
 
 import sys
@@ -30,7 +33,7 @@ from pandas import DataFrame
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 
-from modules import databricks_reeksen, kaart_generator, paths, workbook_lader
+from modules import databricks_reeksen, gevalideerd, kaart_generator, paths, workbook_lader
 from modules import profiel as profiel_module
 from modules.profiel import ProfielFiguren, ProjectContext
 
@@ -38,6 +41,7 @@ from modules.profiel import ProfielFiguren, ProjectContext
 # beide figuren hebben in plotten.py een vaste afmeting.
 PLOT_HOOGTE = 1450
 KAART_HOOGTE = 650
+SOORT_PARAM = "data"
 
 # Als pagina van de centrale app (../app.py) zet die de paginaconfiguratie en
 # blijft de zijbalk met de navigatie open; alleen standalone hier.
@@ -96,16 +100,70 @@ def _locaties(versie: tuple[float, str], _bron: databricks_reeksen.Bron) -> Data
     return locaties.sort_values(["project", "profiel_id"], ignore_index=True)
 
 
+def _review_versie() -> float:
+    """De laatste wijziging in de review-stores: een nieuwe review geeft nieuwe gevalideerde figuren."""
+    try:
+        from local_validation import data_io
+
+        return max((f.stat().st_mtime for f in data_io.store_dir(data_io.load_settings()).glob("*.csv")),
+                   default=0.0)
+    except Exception:  # noqa: BLE001 - zonder data_validation geen gevalideerde data (zie _gevalideerde_bron)
+        return 0.0
+
+
+def _sleutel(versie: tuple[float, str], soort: str) -> tuple:
+    """Cachesleutel van de stijghoogtes: de bron, de soort data en (gevalideerd) de review-stores."""
+    return (*versie, soort, _review_versie() if soort == gevalideerd.GEVALIDEERD else "")
+
+
+@st.cache_resource(show_spinner="Gevalideerde stijghoogtes ophalen…", max_entries=20)
+def _gevalideerde_bron(project: str, sleutel: tuple, _bron: databricks_reeksen.Bron):
+    """(bron, herkomst, melding) met de gevalideerde daggemiddelden van de reeksen van dit project."""
+    config: DataFrame = workbook_lader.lees_config()
+    keuze = databricks_reeksen.kies_reeksen(config[config["LD_project"] == project], _bron.reeksen)
+    return gevalideerd.gevalideerde_bron(_bron, keuze["meetreeks_id"].dropna().tolist())
+
+
+def _bron_voor(project: str, sleutel: tuple, bron: databricks_reeksen.Bron, soort: str) -> databricks_reeksen.Bron:
+    return bron if soort == gevalideerd.ONGEVALIDEERD else _gevalideerde_bron(project, sleutel, bron)[0]
+
+
 @st.cache_resource(show_spinner="Stijghoogtes klaarzetten…", max_entries=50)
-def _reeksen(project: str, versie: tuple[float, str], _bron: databricks_reeksen.Bron) -> profiel_module.LaadReeksen:
-    return databricks_reeksen.laad_reeksen(_bron, project)
+def _reeksen(project: str, sleutel: tuple, soort: str, _bron: databricks_reeksen.Bron) -> profiel_module.LaadReeksen:
+    return databricks_reeksen.laad_reeksen(_bron_voor(project, sleutel, _bron, soort), project)
 
 
 @st.cache_data(show_spinner="Profiel verwerken…", max_entries=200)
-def _figuren(project: str, profiel_id: str, versie: tuple[float, str], _bron: databricks_reeksen.Bron) -> ProfielFiguren:
-    return profiel_module.maak_profiel_figuren(
-        _project_context(project, versie[0]), profiel_id, _reeksen(project, versie, _bron)
+def _figuren(project: str, profiel_id: str, sleutel: tuple, soort: str,
+             _bron: databricks_reeksen.Bron) -> ProfielFiguren:
+    figuren = profiel_module.maak_profiel_figuren(
+        _project_context(project, sleutel[0]), profiel_id, _reeksen(project, sleutel, soort, _bron)
     )
+    return gevalideerd.markeer(figuren, soort)
+
+
+def _kies_soort() -> str:
+    """Gevalideerd of ongevalideerd; standaard gevalideerd (daar zijn de Pastas-modellen ook op getraind)."""
+    gevraagd = st.query_params.get(SOORT_PARAM, gevalideerd.GEVALIDEERD)
+    soort = st.segmented_control(
+        "Stijghoogtes in de plot", list(gevalideerd.SOORTEN), format_func=gevalideerd.LABEL.get,
+        default=gevraagd if gevraagd in gevalideerd.SOORTEN else gevalideerd.GEVALIDEERD, key="bp_soort",
+    ) or gevalideerd.GEVALIDEERD
+    st.query_params[SOORT_PARAM] = soort
+    return soort
+
+
+def _toon_soort(soort: str, herkomst: str, melding: str | None) -> None:
+    """Een duidelijke balk boven de plot: welke data dit is en wat dat betekent."""
+    if soort == gevalideerd.GEVALIDEERD:
+        st.success(f"**Je ziet GEVALIDEERDE data.** Alleen de uren die in de review zijn goedgekeurd, met de "
+                   f"correctie toegepast · bron: {herkomst}. Peilbuizen zonder goedgekeurde uren staan niet in "
+                   "de plot.", icon=":material/verified:")
+        if melding:
+            st.caption(melding)
+    else:
+        st.warning("**Je ziet ONGEVALIDEERDE (ruwe) data.** Alle metingen uit de bron, ook wat bij de review "
+                   "is afgekeurd, en zonder correctie. Niet gecontroleerd.", icon=":material/warning:")
 
 
 def _herkomst(bron: databricks_reeksen.Bron) -> str:
@@ -224,18 +282,32 @@ def _toon_profiel(rij: pd.Series, versie: tuple[float, str], bron: databricks_re
 
     tab_plot, tab_peilbuizen = st.tabs(["Profiel", "Peilbuizen"])
     with tab_plot:
+        soort: str = _kies_soort()
+        sleutel: tuple = _sleutel(versie, soort)
+        herkomst, melding = "ruwe metingen (gold_prd…meting)", None
+        figuren = None
         try:
-            figuren = _figuren(project, profiel_id, versie, bron)
+            if soort == gevalideerd.GEVALIDEERD:
+                _, herkomst, melding = _gevalideerde_bron(project, sleutel, bron)
+            _toon_soort(soort, herkomst, melding)
+            figuren = _figuren(project, profiel_id, sleutel, soort, bron)
         except profiel_module.GeenStijghoogtes as fout:
-            st.info(f"{fout} Zie input_data/controle/te_controleren.csv.")
-            figuren = None
+            if soort == gevalideerd.GEVALIDEERD:
+                st.info("Geen enkele peilbuis van dit dwarsprofiel heeft goedgekeurde uren. Review de reeksen "
+                        "(Data validation) of kies hierboven Ongevalideerd (ruw).")
+            else:
+                st.info(f"{fout} Zie input_data/controle/te_controleren.csv.")
+        except ImportError as fout:
+            st.error(f"Gevalideerde data is hier niet beschikbaar ({fout}): de review-stores van data_validation "
+                     "zijn niet te lezen. Kies Ongevalideerd (ruw), of open de centrale app.")
         except Exception as fout:  # noqa: BLE001
             st.error(f"Profiel {profiel['naam']} kon niet verwerkt worden: {fout}")
             st.exception(fout)
             figuren = None
         if figuren is not None:
             if figuren.ontbrekend:
-                st.warning(f"Geen stijghoogtes voor: {', '.join(figuren.ontbrekend)}. Die staan niet in de plot.")
+                wat = "goedgekeurde uren" if soort == gevalideerd.GEVALIDEERD else "stijghoogtes"
+                st.warning(f"Geen {wat} voor: {', '.join(figuren.ontbrekend)}. Die staan niet in de plot.")
             if st.session_state.get("_centrale_app"):
                 # Return levels from the Pastas models of these wells (a copy; the cache keeps its figure).
                 from platform_app import herhalingstijden
