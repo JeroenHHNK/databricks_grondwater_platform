@@ -124,13 +124,15 @@ def test_controleer_reports_missing_read_grant_with_sql():
 
 
 def test_controleer_checks_the_pastas_tables_that_exist():
-    cursor = _Cursor(tabellen=["validated_meting", "valid_pastas_fit_metrics", "unvalid_pastas_fit_metrics"],
-                     weiger=["unvalid_pastas_fit_metrics"])
+    cursor = _Cursor(tabellen=["validated_meting", "valid_pastas_fit_metrics", "valid_pastas_model_checks",
+                               "unvalid_pastas_fit_metrics"],
+                     weiger=["valid_pastas_model_checks"])
     _, uit = toegang.controleer(cursor, "cat.schema")
     fout = [u for u in uit if not u.gelukt]
-    assert [u.controle for u in fout] == ["Lezen: cat.schema.unvalid_pastas_fit_metrics"]
-    assert fout[0].oplossing == "GRANT SELECT ON TABLE cat.schema.unvalid_pastas_fit_metrics TO `app-sp-123`;"
+    assert [u.controle for u in fout] == ["Lezen: cat.schema.valid_pastas_model_checks"]
+    assert fout[0].oplossing == "GRANT SELECT ON TABLE cat.schema.valid_pastas_model_checks TO `app-sp-123`;"
     assert any(u.controle == "Lezen: cat.schema.valid_pastas_fit_metrics" and u.gelukt for u in uit)
+    assert not any("unvalid_pastas" in u.controle for u in uit)          # an old table is not checked
     assert "valid_pastas_return_levels" in uit[-1].detail                 # not there yet: one line
 
 
@@ -289,3 +291,101 @@ def test_bronnen_show_the_forcing_source_with_a_fallback_for_old_rows():
     assert uit["neerslag"].tolist() == ["KNMI radar (Purmer)", "KNMI 249 Berkhout", "KNMI 249 Berkhout"]
     assert uit["verdamping"].tolist() == ["KNMI 249 Berkhout"] * 3
     assert uit["extra"].tolist() == ["meerpeil (Edam) + luchtdruk (KNMI 240)", "–", "–"]
+
+
+def test_the_return_period_chart_has_a_steady_axis_and_no_grey_box():
+    """Familie kiezen: fixed ticks and range on the log axis, no shapes or annotations (those sit in
+    log10 units on a log axis and made the axis jump), and the T=100 boundary as a plain trace."""
+    from platform_app.pastas_pagina import HERHALING_T, _plot_herhaling
+
+    rows = [{"meetreeks_id": "a", "model_type": "tarso", "tail": "wet", "family": fam, "return_period": t,
+             "level": 1.0 + 0.1 * i, "n_kept": 250, "default_kept": True}
+            for fam in ("emp", "gpd", "exp", "gev") for i, t in enumerate(HERHALING_T)]
+    fig = _plot_herhaling(pd.DataFrame(rows), "wet", "gpd")
+    assert not fig.layout.shapes and not fig.layout.annotations
+    assert fig.layout.xaxis.type == "log" and list(fig.layout.xaxis.tickvals) == list(HERHALING_T)
+    assert fig.layout.xaxis.range is not None and fig.layout.yaxis.range is not None
+    assert any(t.name and "gekozen" in t.name for t in fig.data)
+
+
+def test_every_pastas_figure_has_a_dutch_reading_guide():
+    from platform_app import pastas_uitleg
+    from tarso_pipeline.results import PLOT_KINDS
+
+    assert set(PLOT_KINDS) <= set(pastas_uitleg.UITLEG)
+    assert "0 = exponentieel" in pastas_uitleg.UITLEG["threshold"]
+
+
+def test_the_profile_table_keeps_the_well_columns_and_why_the_model_applies():
+    from platform_app.herhalingstijden_data import profiel_tabel
+
+    putten = pd.DataFrame({"project": "P", "dwarsprofiel": "D1", "meetreeks_id": ["r1", "r2"],
+                           "x_profiel": [10.0, None], "peilbuis": ["PB1", "PB2"], "diepte_niveau": "hoofd"})
+    niveaus = pd.DataFrame({"meetreeks_id": ["r1", "r1", "r2"], "model_type": ["tarso", "flex", "flex"],
+                            "tail": "wet", "family": "gpd", "return_period": 300, "level": [1.0, 2.0, 3.0],
+                            "bron": "familie"})
+    gebruikt = pd.DataFrame({"meetreeks_id": ["r1", "r2"], "model_type": "flex", "bron": "automatisch"})
+    uit = profiel_tabel(putten, niveaus, [300], gebruikt)
+    assert uit[["dwarsprofiel", "peilbuis", "level", "bron", "model_bron"]].values.tolist() == [
+        ["D1", "PB1", 2.0, "familie", "automatisch"]]                 # PB2 has no x: not in the profile
+
+
+def test_boxplots_validated_heads_are_approved_hours_with_correction(monkeypatch):
+    from local_validation import data_io, stores
+    from modules import gevalideerd
+
+    uren = pd.date_range("2024-01-01", periods=48, freq="h")
+    store = pd.DataFrame({"timestamp": uren, "raw_data": 1.0, "gecontroleerd": 1, "afgekeurd": 0,
+                          "note": "", "correctie": 0.0})
+    store.loc[24:, "correctie"] = 0.5          # day 2 corrected by +0.5 m
+    store.loc[:5, "afgekeurd"] = 1             # 6 rejected hours on day 1
+    store.loc[[6, 7], "raw_data"] = 9.0        # two more rejected hours with a spike
+    store.loc[[6, 7], "afgekeurd"] = 1
+    store.loc[30:, "gecontroleerd"] = 0        # not reviewed yet: not validated
+    monkeypatch.setattr(data_io, "load_settings", lambda: {})
+    monkeypatch.setattr(data_io, "load_object_data", lambda s: pd.DataFrame(
+        {"meetreeks_id": ["a" * 64, "b" * 64], "filename": ["A1", "B1"]}))
+    monkeypatch.setattr(stores, "load_saved", lambda s, f: store if f == "A1" else None)
+
+    dag = gevalideerd.dag_uit_stores(["a" * 64, "b" * 64])
+    assert dag["meetreeks_id"].unique().tolist() == ["a" * 64]          # B1 has no store: no rows
+    assert dag["n"].tolist() == [16, 6]
+    assert dag["gem"].tolist() == [1.0, 1.5]                          # spike gone, correction applied
+
+
+def test_boxplots_figures_say_which_data_they_show():
+    import plotly.graph_objects as go
+    from modules import gevalideerd
+    from modules.profiel import ProfielFiguren
+
+    figuren = ProfielFiguren("P1", "P1", go.Figure(layout={"title": {"text": "Grondwaterstand P1"}}),
+                             go.Figure(layout={"title": {"text": "Tijdreeks P1"}}))
+    for soort in gevalideerd.SOORTEN:
+        uit = gevalideerd.markeer(figuren, soort)
+        assert uit.uitvoer_stam == f"P1_{soort}"
+        for fig in (uit.profiel_figuur, uit.tijdreeks_figuur):
+            assert gevalideerd.LABEL[soort].upper() in fig.layout.title.text
+            assert fig.layout.annotations[0].text == f"<b>{gevalideerd.BALK[soort]}</b>"
+            assert fig.layout.annotations[0].bgcolor == gevalideerd.KLEUR[soort]
+        assert gevalideerd.BALK[soort].split(" · ")[0] in uit.als_html()   # also in the downloaded HTML
+    assert not figuren.profiel_figuur.layout.annotations                # the cached original is untouched
+
+
+def test_boxplots_timeseries_legend_controls_the_wells_in_the_profile():
+    """Every well in the time series has its pipe and filter in the profile, tagged with the same index."""
+    if not databricks_reeksen.export_beschikbaar():
+        pytest.skip("no Databricks export")
+    from modules import plotten
+    from modules import profiel as pm
+
+    ctx = pm.laad_project_context("Beemster")
+    f = pm.maak_profiel_figuren(ctx, "BE_0072", databricks_reeksen.laad_reeksen(databricks_reeksen.export_bron(),
+                                                                                  "Beemster"))
+    in_tijdreeks = {t.meta["peilbuis"] for t in f.tijdreeks_figuur.data if t.meta}
+    buizen = {t.meta["peilbuis"] for t in f.profiel_figuur.data if t.meta and "peilbuis" in t.meta}
+    filters = {int(s.name.split("_")[1]) for s in f.profiel_figuur.layout.shapes if (s.name or "").startswith("peilbuis_")}
+    assert in_tijdreeks and in_tijdreeks == buizen == filters
+    gedeeld = [t for t in f.profiel_figuur.data if t.meta and "peilbuis_per_punt" in t.meta]
+    assert gedeeld and all(len(t.meta["peilbuis_per_punt"]) == len(t.x) for t in gedeeld)
+    assert all(isinstance(t.y, (list, tuple)) for t in gedeeld)        # plain arrays the script can filter
+    assert plotten.PEILBUIS_SYNC_SCRIPT in f.als_html()

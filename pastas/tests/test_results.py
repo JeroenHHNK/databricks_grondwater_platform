@@ -197,3 +197,34 @@ def test_syncing_some_kinds_leaves_the_others_alone(tmp_path):
     assert (target / "series_a_results.png").read_bytes() == b"kept"
     with pytest.raises(ValueError, match="plot kind"):
         sync_plots(volume, target, kinds=["histogram"])
+
+
+def _levels_on_the_grid(shape, loc=1.0, scale=0.2, lam=0.3, tail="wet", family="gpd", n_kept=200):
+    """The rows return_level_rows writes for one tail and threshold, from known parameters."""
+    from tarso_pipeline.evt import DEFAULT_T_LIST, return_level
+
+    params = (loc, scale) if family == "exp" else (shape, loc, scale)
+    return pd.DataFrame({"run_id": "r", "meetreeks_id": "s1", "model_type": "tarso", "tail": tail,
+                         "family": family, "n_kept": n_kept, "default_kept": True,
+                         "return_period": list(DEFAULT_T_LIST),
+                         "level": [return_level(params, family, t, lam) for t in DEFAULT_T_LIST]})
+
+
+@pytest.mark.parametrize("family, shape", [("gpd", -0.4), ("gpd", 0.25), ("exp", None)])
+def test_a_return_period_the_run_skipped_is_rebuilt_exactly(family, shape):
+    from tarso_pipeline.evt import return_level
+
+    levels = _levels_on_the_grid(shape, family=family)
+    out = results.with_periods(levels, [300, 100])                 # 100 is there already: left alone
+    assert len(out) == len(levels) + 1
+    got = out.loc[out["return_period"] == 300, "level"].item()
+    params = (1.0, 0.2) if family == "exp" else (shape, 1.0, 0.2)
+    assert got == pytest.approx(return_level(params, family, 300, 0.3), abs=1e-9)
+
+
+def test_with_periods_keeps_a_flat_curve_flat_and_skips_emp():
+    flat = _levels_on_the_grid(-0.3).assign(level=-2.5)
+    emp = flat.assign(family="emp")
+    out = results.with_periods(pd.concat([flat, emp], ignore_index=True), [300])
+    new = out[out["return_period"] == 300]
+    assert new["family"].tolist() == ["gpd"] and new["level"].item() == -2.5

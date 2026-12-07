@@ -20,15 +20,15 @@
 # MAGIC (Brakenhoff et al. 2022) per successful fit in `<prefix>_model_checks`, and the daily
 # MAGIC observed + simulated head of every successful fit in `<prefix>_simulations` (what the
 # MAGIC Streamlit app plots, so it never needs the `.pas` files). `<prefix>` is
-# MAGIC `unvalid_pastas` or `valid_pastas`, from `data_basis`.
+# MAGIC `valid_pastas`.
 # MAGIC
-# MAGIC #### Validated or unvalidated (`data_basis`)
+# MAGIC #### Validated data only
 # MAGIC
-# MAGIC `unvalidated` reads the raw source `gold_prd.hl_grondwaterpeilmeting.meting`;
-# MAGIC `validated` reads `waterkeringbeheer_prd.jvanruitenbeek.validated_meting`, the hours
-# MAGIC approved in the data validation review with corrections applied (same columns, written
-# MAGIC by `data_validation/databricks_code/notebooks/03_validated_to_delta.py`). Every table
-# MAGIC name follows from it: `unvalid_pastas_<kind>` or `valid_pastas_<kind>`
+# MAGIC The source is `waterkeringbeheer_prd.jvanruitenbeek.validated_meting`: the hours
+# MAGIC approved in the data validation review with corrections applied (the columns of the raw
+# MAGIC source, written by `data_validation/databricks_code/notebooks/03_validated_to_delta.py`).
+# MAGIC A model on unvalidated data cannot be relied on, so there is no such run. Every table
+# MAGIC is called `valid_pastas_<kind>`
 # MAGIC (`tarso_pipeline.paths.output_table`). A table widget left blank takes that name; fill
 # MAGIC one in only to override it.
 
@@ -127,9 +127,8 @@
 # MAGIC
 # MAGIC ### `validatie_status` is ignored
 # MAGIC
-# MAGIC With `data_basis=unvalidated` every row with a `waarde` is used, whatever its source
-# MAGIC status. To train on reviewed data, use `data_basis=validated`: that table holds only
-# MAGIC the hours a person approved.
+# MAGIC `validated_meting` holds only the hours a person approved, so the source's
+# MAGIC `validatie_status` column is not needed here.
 # MAGIC
 # MAGIC ### Failures are rows
 # MAGIC
@@ -140,12 +139,11 @@
 
 dbutils.widgets.text("source_root", "", "Source root (blank = find pyproject.toml)")
 
-dbutils.widgets.dropdown("data_basis", "unvalidated", ["unvalidated", "validated"], "Train on")
-dbutils.widgets.text("source_table", "", "Source (blank = from data_basis)")
-dbutils.widgets.text("manifest_table", "", "Manifest table (blank = from data_basis)")
-dbutils.widgets.text("metrics_table", "", "Metrics table (blank = from data_basis)")
-dbutils.widgets.text("checks_table", "", "Model checks table (blank = from data_basis)")
-dbutils.widgets.text("simulations_table", "", "Simulations table (blank = from data_basis)")
+dbutils.widgets.text("source_table", "", "Source (blank = the valid_pastas name)")
+dbutils.widgets.text("manifest_table", "", "Manifest table (blank = the valid_pastas name)")
+dbutils.widgets.text("metrics_table", "", "Metrics table (blank = the valid_pastas name)")
+dbutils.widgets.text("checks_table", "", "Model checks table (blank = the valid_pastas name)")
+dbutils.widgets.text("simulations_table", "", "Simulations table (blank = the valid_pastas name)")
 dbutils.widgets.text("volume_base",
                      "/Volumes/waterkeringbeheer_prd/misc_files/misc_files/pastas_pipeline",
                      "Volume prefix")
@@ -243,9 +241,10 @@ from tarso_pipeline.paths import (
     run_dir,
     series_name_from_id,
     source_table,
+    VALIDATED,
 )
 
-BASIS = dbutils.widgets.get("data_basis")
+BASIS = VALIDATED  # models are trained on validated data only
 SOURCE = dbutils.widgets.get("source_table").strip() or source_table(BASIS)
 MANIFEST = dbutils.widgets.get("manifest_table").strip() or output_table(BASIS, "series_manifest")
 METRICS = dbutils.widgets.get("metrics_table").strip() or output_table(BASIS, "fit_metrics")
@@ -288,7 +287,7 @@ FORCING_FILE = forcing_file(FORCING_DIR, STATION)
 PASTAS_ROOT = os.path.dirname(SRC.rstrip("/"))
 REPO_FORCING = os.path.join(PASTAS_ROOT, "data", "forcing")
 OBJECT_DATA_PATH = dbutils.widgets.get("object_data").strip() or os.path.join(os.path.dirname(PASTAS_ROOT), str(OBJECT_DATA))
-# Run folders per data basis, so a validated and an unvalidated run never share one.
+# Run folders under <volume>/valid_pastas/.
 RUN_DIR = run_dir(basis_volume(VOLUME_BASE, BASIS), name=dbutils.widgets.get("run_folder").strip() or None)
 
 print(f"basis        {BASIS}  (source {SOURCE})")

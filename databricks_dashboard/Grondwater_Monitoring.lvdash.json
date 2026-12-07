@@ -207,7 +207,7 @@
         "       CASE WHEN s.gevalideerd THEN 'ja' ELSE 'nee' END                      AS gevalideerd,\n",
         "       coalesce(s.gevalideerd_pct, 0)                                        AS gevalideerd_pct,\n",
         "       CASE WHEN s.heeft_valid_model THEN 'ja' ELSE 'nee' END                AS valid_pastas_model,\n",
-        "       p.valid_model, p.valid_r2, p.unvalid_r2, p.status_kleur,\n",
+        "       p.valid_model, p.valid_r2, p.status_kleur, p.model_status,\n",
         "       CASE WHEN s.metadata_compleet THEN 'ja' ELSE 'nee' END                AS metadata_compleet,\n",
         "       s.begin_filter, s.eind_filter, s.bovenkant_peilbuis, s.uren_7d, s.uptime_7d_pct,\n",
         "       coalesce(f.verdacht_totaal, 0) AS verdachte_uren\n",
@@ -354,7 +354,6 @@
       "displayName": "Pastas: totalen",
       "queryLines": [
         "SELECT count_if(valid_model IS NOT NULL)                AS valid_modellen,\n",
-        "       count_if(unvalid_model IS NOT NULL)              AS unvalid_modellen,\n",
         "       count_if(status_kleur = 'groen: haalt de checks')     AS groen,\n",
         "       count_if(status_kleur = 'geel: R2, maar een check faalt')      AS geel,\n",
         "       count_if(status_kleur = 'rood: niet geaccepteerd')      AS rood,\n",
@@ -367,13 +366,19 @@
       "name": "p_kaart",
       "displayName": "Pastas: kaart",
       "queryLines": [
-        "SELECT reeks_label, cs_naam, lat, lon, status_kleur, unvalid_klasse,\n",
-        "       unvalid_model, unvalid_r2, valid_model, valid_r2, valid_r2_holdout, valid_t95_dagen, valid_rmse,\n",
+        "SELECT reeks_label, cs_naam, lat, lon, status_kleur, model_status, valid_model, valid_r2, valid_r2_holdout, valid_t95_dagen, valid_rmse,\n",
         "       keuze, modellen_ok,\n",
         "       CASE WHEN pass_rsq THEN 'ja' WHEN NOT pass_rsq THEN 'nee' END    AS check_r2,\n",
         "       CASE WHEN pass_memory THEN 'ja' WHEN NOT pass_memory THEN 'nee' END AS check_responstijd,\n",
         "       CASE WHEN pass_bounds THEN 'ja' WHEN NOT pass_bounds THEN 'nee' END AS check_parametergrenzen\n",
         "FROM waterkeringbeheer_prd.jvanruitenbeek.monitoring_pastas_series WHERE lat IS NOT NULL\n"
+      ]
+    },
+    {
+      "name": "p_status",
+      "displayName": "Pastas: validatie en model per reeks",
+      "queryLines": [
+        "SELECT model_status, count(*) AS reeksen FROM waterkeringbeheer_prd.jvanruitenbeek.monitoring_pastas_series GROUP BY 1\n"
       ]
     },
     {
@@ -401,6 +406,8 @@
     {
       "name": "inventaris",
       "displayName": "Data-inventarisatie & datastroom",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
       "layout": [
         {
           "widget": {
@@ -1421,13 +1428,13 @@
             "height": 22
           }
         }
-      ],
-      "pageType": "PAGE_TYPE_CANVAS",
-      "layoutVersion": "GRID_V1"
+      ]
     },
     {
       "name": "kwaliteit",
       "displayName": "Meetinventarisatie & datakwaliteit",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
       "layout": [
         {
           "widget": {
@@ -2225,13 +2232,13 @@
             "height": 18
           }
         }
-      ],
-      "pageType": "PAGE_TYPE_CANVAS",
-      "layoutVersion": "GRID_V1"
+      ]
     },
     {
       "name": "reeks",
       "displayName": "Reeks-specifiek",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
       "layout": [
         {
           "widget": {
@@ -2421,12 +2428,12 @@
                       "expression": "`valid_r2`"
                     },
                     {
-                      "name": "unvalid_r2",
-                      "expression": "`unvalid_r2`"
-                    },
-                    {
                       "name": "status_kleur",
                       "expression": "`status_kleur`"
+                    },
+                    {
+                      "name": "model_status",
+                      "expression": "`model_status`"
                     },
                     {
                       "name": "metadata_compleet",
@@ -2514,12 +2521,12 @@
                     "displayName": "valid_r2"
                   },
                   {
-                    "fieldName": "unvalid_r2",
-                    "displayName": "unvalid_r2"
-                  },
-                  {
                     "fieldName": "status_kleur",
                     "displayName": "status_kleur"
+                  },
+                  {
+                    "fieldName": "model_status",
+                    "displayName": "model_status"
                   },
                   {
                     "fieldName": "metadata_compleet",
@@ -2799,13 +2806,13 @@
             "height": 7
           }
         }
-      ],
-      "pageType": "PAGE_TYPE_CANVAS",
-      "layoutVersion": "GRID_V1"
+      ]
     },
     {
       "name": "pastas",
       "displayName": "Pastas",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
       "layout": [
         {
           "widget": {
@@ -2813,8 +2820,10 @@
             "multilineTextboxSpec": {
               "lines": [
                 "## Pastas-modellen\n",
-                "Per reeks het model dat gebruikt wordt (handmatige keuze, anders de automatische keuze, anders Tarso).\n",
-                "Gevalideerde kaart: **groen** haalt R2 >= 0,7, de responstijd (t95) en de parametergrenzen; **geel** heeft een R2\n",
+                "Modellen worden alleen op gevalideerde data getraind. Per reeks het model dat gebruikt wordt (handmatige keuze,\n",
+                "anders de automatische keuze, anders Tarso). Links: elke sensorreeks met data, als niet gevalideerd, gevalideerd\n",
+                "zonder model, of gevalideerd met een model dat de checks haalt (goedgekeurd, groen) of niet (afgekeurd, geel of rood).\n",
+                "Kaart: **groen** haalt R2 >= 0,7, de responstijd (t95) en de parametergrenzen; **geel** heeft een R2\n",
                 "maar faalt een van die checks; **rood** niet geaccepteerd (fit mislukt, loopt weg in de extremen of geen model\n",
                 "bruikbaar); **grijs** nog geen gevalideerde data of model. *modellen_ok* = hoeveel van de modeltypen de checks halen.\n"
               ]
@@ -3105,44 +3114,24 @@
         },
         {
           "widget": {
-            "name": "m_unvalid",
+            "name": "b_status",
             "queries": [
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "p_kaart",
+                  "datasetName": "p_status",
                   "fields": [
                     {
-                      "name": "lat",
-                      "expression": "`lat`"
+                      "name": "model_status",
+                      "expression": "`model_status`"
                     },
                     {
-                      "name": "lon",
-                      "expression": "`lon`"
+                      "name": "reeksen",
+                      "expression": "`reeksen`"
                     },
                     {
-                      "name": "unvalid_r2",
-                      "expression": "`unvalid_r2`"
-                    },
-                    {
-                      "name": "reeks_label",
-                      "expression": "`reeks_label`"
-                    },
-                    {
-                      "name": "cs_naam",
-                      "expression": "`cs_naam`"
-                    },
-                    {
-                      "name": "unvalid_model",
-                      "expression": "`unvalid_model`"
-                    },
-                    {
-                      "name": "unvalid_r2",
-                      "expression": "`unvalid_r2`"
-                    },
-                    {
-                      "name": "valid_r2",
-                      "expression": "`valid_r2`"
+                      "name": "model_status",
+                      "expression": "`model_status`"
                     }
                   ],
                   "disaggregated": true
@@ -3150,63 +3139,55 @@
               }
             ],
             "spec": {
-              "version": 2,
-              "widgetType": "symbol-map",
+              "version": 3,
+              "widgetType": "bar",
               "frame": {
                 "showTitle": true,
                 "title": {
-                  "value": "Pastas op ongevalideerde data (R2)",
+                  "value": "Sensorreeksen: gevalideerd, model, goedgekeurd",
                   "fields": []
                 }
               },
-              "mark": {
-                "size": -2.1
-              },
               "encodings": {
-                "coordinates": {
-                  "coordinateType": "longitude-latitude",
-                  "latitude": {
-                    "fieldName": "lat"
-                  },
-                  "longitude": {
-                    "fieldName": "lon"
-                  }
-                },
-                "color": {
-                  "fieldName": "unvalid_r2",
-                  "legend": {
-                    "position": "right"
-                  },
+                "x": {
+                  "fieldName": "model_status",
                   "scale": {
-                    "type": "quantitative",
-                    "colorRamp": {
-                      "mode": "scheme",
-                      "scheme": "redyellowgreen"
-                    },
-                    "domain": {
-                      "min": 0,
-                      "mid": 0.7,
-                      "max": 1
+                    "type": "categorical",
+                    "sort": {
+                      "by": "y-reversed"
                     }
                   }
                 },
-                "extra": [
-                  {
-                    "fieldName": "reeks_label"
-                  },
-                  {
-                    "fieldName": "cs_naam"
-                  },
-                  {
-                    "fieldName": "unvalid_model"
-                  },
-                  {
-                    "fieldName": "unvalid_r2"
-                  },
-                  {
-                    "fieldName": "valid_r2"
+                "y": {
+                  "fieldName": "reeksen",
+                  "scale": {
+                    "type": "quantitative"
                   }
-                ]
+                },
+                "color": {
+                  "fieldName": "model_status",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "niet gevalideerd",
+                        "color": "#A0A0A0"
+                      },
+                      {
+                        "value": "gevalideerd, geen model",
+                        "color": "#1F77B4"
+                      },
+                      {
+                        "value": "gevalideerd, model goedgekeurd",
+                        "color": "#2E9E44"
+                      },
+                      {
+                        "value": "gevalideerd, model afgekeurd",
+                        "color": "#D62728"
+                      }
+                    ]
+                  }
+                }
               },
               "data": {
                 "queryName": "main_query"
@@ -3250,16 +3231,16 @@
                       "expression": "`cs_naam`"
                     },
                     {
+                      "name": "model_status",
+                      "expression": "`model_status`"
+                    },
+                    {
                       "name": "valid_model",
                       "expression": "`valid_model`"
                     },
                     {
                       "name": "valid_r2",
                       "expression": "`valid_r2`"
-                    },
-                    {
-                      "name": "unvalid_r2",
-                      "expression": "`unvalid_r2`"
                     },
                     {
                       "name": "valid_r2_holdout",
@@ -3356,13 +3337,13 @@
                     "fieldName": "cs_naam"
                   },
                   {
+                    "fieldName": "model_status"
+                  },
+                  {
                     "fieldName": "valid_model"
                   },
                   {
                     "fieldName": "valid_r2"
-                  },
-                  {
-                    "fieldName": "unvalid_r2"
                   },
                   {
                     "fieldName": "valid_r2_holdout"
@@ -3649,9 +3630,7 @@
             "height": 12
           }
         }
-      ],
-      "pageType": "PAGE_TYPE_CANVAS",
-      "layoutVersion": "GRID_V1"
+      ]
     }
   ],
   "uiSettings": {

@@ -6,7 +6,7 @@
 # MAGIC %md
 # MAGIC # Shape and uncertainty of the extremes (optional)
 # MAGIC
-# MAGIC **Run after `transformation/run_extremes`, with the same `data_basis` and `run_folder`.**
+# MAGIC **Run after `transformation/run_extremes`, with the same `run_folder`.**
 # MAGIC Nothing downstream needs it: `export_results` and the app run without it. It is the
 # MAGIC slow, bootstrap half that used to sit inside `run_extremes`, split off so the main
 # MAGIC chain stays fast:
@@ -40,7 +40,6 @@
 # COMMAND ----------
 
 dbutils.widgets.text("source_root", "", "Source root (blank = find pyproject.toml)")
-dbutils.widgets.dropdown("data_basis", "unvalidated", ["unvalidated", "validated"], "Results of")
 dbutils.widgets.text("volume_base",
                      "/Volumes/waterkeringbeheer_prd/misc_files/misc_files/pastas_pipeline",
                      "Volume prefix")
@@ -106,6 +105,7 @@ from tarso_pipeline.paths import (
     extremes_summary_file,
     output_table,
     run_dir,
+    VALIDATED,
 )
 from tarso_pipeline.uncertainty import (
     RETURN_LEVEL_CI_COLUMNS,
@@ -115,7 +115,7 @@ from tarso_pipeline.uncertainty import (
     read_pooled,
 )
 
-BASIS = dbutils.widgets.get("data_basis")
+BASIS = VALIDATED  # models are trained on validated data only
 VOLUME_BASE = dbutils.widgets.get("volume_base").strip().rstrip("/")
 RUN_DIR = run_dir(basis_volume(VOLUME_BASE, BASIS),
                   name=dbutils.widgets.get("run_folder").strip() or None)
@@ -134,7 +134,7 @@ POOLED_DIR = extremes_dir(RUN_DIR, POOLED_EXTREMES_DIR)
 
 if not os.path.isdir(POOLED_DIR):
     raise NotADirectoryError(
-        f"No {POOLED_DIR}. Has run_extremes run for this data_basis and run_folder?"
+        f"No {POOLED_DIR}. Has run_extremes run for this run_folder?"
     )
 
 # COMMAND ----------

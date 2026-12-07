@@ -17,7 +17,6 @@
 
 # COMMAND ----------
 
-dbutils.widgets.dropdown("data_basis", "unvalidated", ["unvalidated", "validated"], "Families of")
 dbutils.widgets.text("output_catalog", "waterkeringbeheer_prd", "Output catalog")
 dbutils.widgets.text("output_schema", "jvanruitenbeek", "Output schema")
 
@@ -45,10 +44,10 @@ if os.path.join(ROOT, "src") not in sys.path:
 from pyspark.sql import functions as F  # noqa: E402
 
 from tarso_pipeline.evt import EMPIRICAL_MAX_T  # noqa: E402
-from tarso_pipeline.paths import output_table  # noqa: E402
+from tarso_pipeline.paths import VALIDATED, output_table  # noqa: E402
 from tarso_pipeline.results import family_choice_path, latest_run_sql, read_family_choice  # noqa: E402
 
-BASIS = dbutils.widgets.get("data_basis")
+BASIS = VALIDATED  # models are trained on validated data only
 CATALOG = dbutils.widgets.get("output_catalog").strip()
 SCHEMA = dbutils.widgets.get("output_schema").strip()
 CHOICE_TABLE = output_table(BASIS, "family_choice", CATALOG, SCHEMA)

@@ -1,8 +1,8 @@
 """
 Where the app reads the Pastas results from, without Streamlit (so it can be tested).
 
-Two sources with the same shape, per data basis (`unvalidated` / `validated`, the
-`unvalid_pastas_*` / `valid_pastas_*` tables):
+Two sources with the same shape, of the models trained on validated data (the
+`valid_pastas_*` tables; there is no unvalidated basis):
 
 - live: the Delta tables, through the SQL warehouse of `DATABRICKS_WAREHOUSE_ID`, as the
   app's service principal. Needs `SELECT` on the tables (Refresh data checks this);
@@ -29,11 +29,11 @@ from pandas import DataFrame
 
 from modules import databricks_live
 from tarso_pipeline import results, selection
-from tarso_pipeline.paths import DATA_BASES, TABLE_PREFIX, UNVALIDATED, VALIDATED, output_table
+from tarso_pipeline.paths import DATA_BASES, TABLE_PREFIX, VALIDATED, output_table
 
 ROOT = Path(__file__).resolve().parents[1]
 PASTAS = ROOT / "pastas"
-BASIS_LABEL = {UNVALIDATED: "Ongevalideerd (ruwe bron)", VALIDATED: "Gevalideerd (goedgekeurd + correctie)"}
+BASIS_LABEL = {VALIDATED: "Gevalideerd (goedgekeurd + correctie)"}
 LIVE, EXPORT, GEEN = "live", "export", "geen"
 
 

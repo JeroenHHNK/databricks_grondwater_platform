@@ -23,7 +23,6 @@
 # COMMAND ----------
 
 dbutils.widgets.text("source_root", "", "Source root (blank = find pyproject.toml)")
-dbutils.widgets.dropdown("data_basis", "validated", ["unvalidated", "validated"], "Train on")
 dbutils.widgets.text("volume_base",
                      "/Volumes/waterkeringbeheer_prd/misc_files/misc_files/pastas_pipeline",
                      "Volume prefix")
@@ -65,11 +64,11 @@ matplotlib.use("Agg")
 import pandas as pd  # noqa: E402
 
 from tarso_pipeline.model_plots import plot_models, prune_plots, stems_in_use  # noqa: E402
-from tarso_pipeline.paths import basis_volume, output_table, run_dir  # noqa: E402
+from tarso_pipeline.paths import VALIDATED, basis_volume, output_table, run_dir  # noqa: E402
 from tarso_pipeline.results import latest_run_sql  # noqa: E402
 from tarso_pipeline.selection import model_choice_path, model_in_use, read_model_choice  # noqa: E402
 
-BASIS = dbutils.widgets.get("data_basis")
+BASIS = VALIDATED  # models are trained on validated data only
 VOLUME_BASE = dbutils.widgets.get("volume_base").strip().rstrip("/")
 RUN_DIR = run_dir(basis_volume(VOLUME_BASE, BASIS), name=dbutils.widgets.get("run_folder").strip() or None)
 EXCLUDE_FIRST = int(dbutils.widgets.get("exclude_first"))

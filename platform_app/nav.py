@@ -28,15 +28,13 @@ MODELLEN = st.Page(pastas_pagina.render_modellen, title="Modellen", icon=":mater
                    url_path="pastas-modellen")
 FAMILIE = st.Page(pastas_familie.render, title="Familie kiezen", icon=":material/checklist:",
                    url_path="pastas-familie")
-VERGELIJKEN = st.Page(pastas_pagina.render_vergelijken, title="Gevalideerd vs ongevalideerd",
-                      icon=":material/compare:", url_path="pastas-vergelijken")
 
 REFRESH = st.Page(refresh.render, title="Refresh data", icon=":material/sync:", url_path="refresh-data")
 
 SECTIES: dict[str, list] = {
     "Boxplots": [BOXPLOTS],
     "Peilbuizen": [KAART, PER_DWARSPROFIEL, ZONE],
-    "Pastas": [MODELLEN, FAMILIE, VERGELIJKEN],
+    "Pastas": [MODELLEN, FAMILIE],
     "Data validation": validation_nav.PAGES,
     "Data": [REFRESH],
 }

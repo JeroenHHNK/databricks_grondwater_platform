@@ -81,6 +81,7 @@ class ProfielFiguren:
                 div_id=plotten.TIJDREEKS_PLOT_DIV_ID,
             )
             + plotten.SLIDER_SYNC_SCRIPT
+            + plotten.PEILBUIS_SYNC_SCRIPT
         )
 
 

@@ -1,10 +1,9 @@
 """
 The Pastas section: the fitted models, their plots and return periods, and the family pick.
 
-- Modellen: every model of one data basis (unvalidated / validated) in a table; pick one to
+- Modellen: every model (trained on validated data) in a table; pick one to
   see observed vs. simulated head, the Brakenhoff checks and the return levels of each
   family, and to pick the statistical family per tail (dry / wet).
-- Vergelijken: the same series trained on validated and on unvalidated data, side by side.
 - Familie kiezen (pastas_familie.py): one model at a time, its fit and return-period plots
   and the pick per tail, with previous / next.
 
@@ -27,16 +26,17 @@ from pandas import DataFrame
 
 from review_app import common
 from tarso_pipeline import results, selection
-from tarso_pipeline.evt import EMPIRICAL_MAX_T, INDICATIVE_MIN_T
+from tarso_pipeline.evt import EMPIRICAL_MAX_T
 from tarso_pipeline.fit import DEFAULT_MODEL_TYPES, MODEL_LABELS
 from tarso_pipeline.inputs import source_label
-from tarso_pipeline.paths import DATA_BASES, UNVALIDATED, VALIDATED
+from tarso_pipeline.paths import VALIDATED
 
 from . import pastas_bron as bron
+from . import pastas_uitleg as uitleg
 from .stijghoogtes import _tijdas
 
-MODEL_PARAM, BASIS_PARAM = "model", "basis"
-KLEUR = {"observed": "#4a4a4a", "simulated": "#2a78d6", "ander": "#eb6834"}
+MODEL_PARAM = "model"
+KLEUR = {"observed": "#4a4a4a", "simulated": "#2a78d6"}
 FAMILIE_KLEUR = {"gpd": "#2a78d6", "exp": "#eb6834", "gev": "#8a8984", "emp": "#0b0b0b"}
 GEEN = "geen"  # no pick: the tail gets no return levels
 STRESS_LABELS = {"lake": "meerpeil (Edam)", "pressure": "luchtdruk (KNMI 240)",
@@ -121,14 +121,6 @@ def _label(rij) -> str:
     return " · ".join(d for d in (profiel, code, naam, rij.model_type) if d)
 
 
-def _kies_basis(key: str) -> str:
-    gevraagd = st.query_params.get(BASIS_PARAM, UNVALIDATED)
-    basis = st.segmented_control("Getraind op", list(DATA_BASES), default=gevraagd if gevraagd in DATA_BASES
-                                 else UNVALIDATED, format_func=bron.BASIS_LABEL.get, key=key) or UNVALIDATED
-    st.query_params[BASIS_PARAM] = basis
-    return basis
-
-
 def _herkomst(r: bron.Resultaat) -> str:
     wat = {bron.LIVE: "live uit Databricks", bron.EXPORT: "uit de export in git", bron.GEEN: "niet beschikbaar"}[r.bron]
     return wat + (f" ({r.melding})" if r.melding else "")
@@ -138,7 +130,7 @@ def _overzicht(basis: str) -> DataFrame | None:
     metrics = _lees(basis, "fit_metrics")
     if metrics.data.empty:
         st.info(f"Nog geen modellen voor **{bron.BASIS_LABEL[basis]}** · {_herkomst(metrics)}. Draai in Databricks "
-                f"`pastas/notebooks/transformation/fit_pastas_models.py` met `data_basis={basis}`; zonder live "
+                f"`pastas/notebooks/transformation/fit_pastas_models.py`; zonder live "
                 "toegang daarna `analysis/export_results.py` en push `pastas/results_export/`.")
         return None
     st.caption(f"{bron.prefix(basis)}_* · {_herkomst(metrics)}")
@@ -184,9 +176,6 @@ def voeg_selectie_toe(tabel: DataFrame, selectie: DataFrame, in_gebruik: DataFra
 def _plot_simulatie(basis: str, rij) -> None:
     sim = _lees(basis, "simulations", rij.meetreeks_id).data
     sim = sim[sim["model_type"] == rij.model_type] if not sim.empty else sim
-    ander = VALIDATED if basis == UNVALIDATED else UNVALIDATED
-    toon_ander = st.toggle(f"Ook het model op {bron.BASIS_LABEL[ander].lower()}", value=False,
-                           key=f"pa_ander_{rij.meetreeks_id}")
     if sim.empty:
         st.info("Geen gesimuleerde reeks voor dit model (de simulaties worden geschreven sinds de fit-notebook "
                 "`<prefix>_simulations` vult; draai de fit opnieuw).")
@@ -197,18 +186,9 @@ def _plot_simulatie(basis: str, rij) -> None:
     fig.add_trace(go.Scatter(x=obs["datum"], y=obs["observed"], mode="markers", name="gemeten",
                              marker={"color": KLEUR["observed"], "size": 3},
                              hovertemplate="%{x|%d-%m-%Y}: %{y:.3f} gemeten<extra></extra>"))
-    fig.add_trace(go.Scatter(x=sim["datum"], y=sim["simulated"], name=f"gesimuleerd ({basis})",
+    fig.add_trace(go.Scatter(x=sim["datum"], y=sim["simulated"], name="gesimuleerd",
                              line={"color": KLEUR["simulated"], "width": 2},
                              hovertemplate="%{x|%d-%m-%Y}: %{y:.3f} gesimuleerd<extra></extra>"))
-    if toon_ander:
-        andere = _lees(ander, "simulations", rij.meetreeks_id).data
-        andere = andere[andere["model_type"] == rij.model_type] if not andere.empty else andere
-        if andere.empty:
-            st.caption(f"Geen model op {bron.BASIS_LABEL[ander].lower()} voor deze reeks.")
-        else:
-            andere = andere.assign(datum=pd.to_datetime(andere["datum"])).sort_values("datum")
-            fig.add_trace(go.Scatter(x=andere["datum"], y=andere["simulated"], name=f"gesimuleerd ({ander})",
-                                     line={"color": KLEUR["ander"], "width": 1.5, "dash": "dash"}))
     _tijdas(fig)
     fig.update_layout(hovermode="x unified", title_text=f"Gemeten en gesimuleerd · {rij.model_type}")
     st.plotly_chart(fig, config={"displaylogo": False})
@@ -231,31 +211,54 @@ def _curve(levels: DataFrame, staart: str, familie: str, n_kept: int | None) -> 
     return deel.sort_values("return_period")
 
 
+HERHALING_T = (2, 5, 10, 25, 50, 100, 250, 500, 1000)  # the ticks: the periods run_extremes computes
+LIJN_GRIJS, RASTER = "#c3c2b7", "#eeeeec"
+
+
 def _plot_herhaling(levels: DataFrame, staart: str, familie: str | None, n_kept: int | None = None) -> go.Figure:
-    """Empirical up to T=100 (shaded: that is what is used there), the GPD and exponential at
-    the threshold ``n_kept`` past it, the GEV on all years for comparison; the pick in bold."""
+    """Empirical up to T=100, the GPD and exponential at the threshold ``n_kept`` past it, the GEV
+    on all years for comparison; the pick in bold.
+
+    Deliberately plain: no shaded area and no shape annotations. On a log axis Plotly places
+    shapes and annotations in log10 units and labels minor ticks ("2, 5, 10, 2, 5, 100"), which made
+    the axis jump. Fixed ticks at the return periods and a fixed range keep it steady; the one
+    boundary that matters (T=100: empirical before, the family after) is a thin dotted trace.
+    """
+    import math
+
     fig = go.Figure()
-    fig.add_vrect(x0=2, x1=EMPIRICAL_MAX_T, fillcolor="#efeeeb", opacity=0.6, line_width=0, layer="below",
-                  annotation_text=f"T ≤ {EMPIRICAL_MAX_T}: empirisch", annotation_position="top left",
-                  annotation_font_size=10)
-    fig.add_vline(x=INDICATIVE_MIN_T, line_color="#c3c2b7", line_width=1, annotation_text="indicatief",
-                  annotation_position="top left", annotation_font_size=10)
+    niveaus = []
     for fam in ("emp", "gev", *results.PICKABLE):
         g = _curve(levels, staart, fam, n_kept).dropna(subset=["level"])
         if g.empty:
             continue
+        niveaus.extend(g["level"].astype(float))
         gekozen = fam == familie
         fig.add_trace(go.Scatter(
             x=g["return_period"], y=g["level"], mode="lines+markers",
             name=results.FAMILY_LABELS.get(fam, fam) + (" ◀ gekozen" if gekozen else ""),
-            line={"color": FAMILIE_KLEUR.get(fam, "#7f7f7f"), "width": 3.5 if gekozen else 1.4,
+            marker={"size": 4},
+            line={"color": FAMILIE_KLEUR.get(fam, "#7f7f7f"), "width": 3 if gekozen else 1.4,
                   "dash": {"emp": "solid", "gev": "dot"}.get(fam, "solid" if gekozen else "dash")},
-            hovertemplate="T=%{x}: %{y:.3f} m NAP<extra>" + fam + "</extra>"))
-    fig.update_xaxes(type="log", title="herhalingstijd T (jaar)")
-    fig.update_yaxes(title="stijghoogte (m NAP)")
-    fig.update_layout(height=400, margin={"l": 10, "r": 10, "t": 40, "b": 10},
+            hovertemplate="T=%{x}: %{y:.3f} m NAP<extra>" + results.FAMILY_LABELS.get(fam, fam).split(" (")[0]
+                          + "</extra>"))
+    if niveaus:
+        laag, hoog = min(niveaus), max(niveaus)
+        rand = max(0.05, 0.08 * (hoog - laag))
+        bereik = [laag - rand, hoog + rand]
+        fig.add_trace(go.Scatter(x=[EMPIRICAL_MAX_T, EMPIRICAL_MAX_T], y=bereik, mode="lines",
+                                 line={"color": LIJN_GRIJS, "width": 1, "dash": "dot"},
+                                 hoverinfo="skip", showlegend=False))
+        fig.update_yaxes(range=bereik)
+    fig.update_xaxes(type="log", range=[math.log10(1.7), math.log10(1250)], tickvals=list(HERHALING_T),
+                     ticktext=[str(t) for t in HERHALING_T], title="herhalingstijd T (jaar)",
+                     gridcolor=RASTER, zeroline=False, showline=True, linecolor=LIJN_GRIJS,
+                     minor={"showgrid": False, "ticks": ""})
+    fig.update_yaxes(title="stijghoogte (m NAP)", gridcolor=RASTER, zeroline=False, showline=True,
+                     linecolor=LIJN_GRIJS)
+    fig.update_layout(height=360, margin={"l": 10, "r": 10, "t": 36, "b": 10}, plot_bgcolor="white",
                       title={"text": results.TAIL_LABELS[staart], "x": 0, "font": {"size": 14}},
-                      legend={"orientation": "h", "y": -0.3})
+                      legend={"orientation": "h", "y": -0.28, "font": {"size": 11}}, hovermode="closest")
     return fig
 
 
@@ -282,6 +285,7 @@ def _familiekeuze(basis: str, rij, levels: DataFrame) -> None:
     eigen = keuze[(keuze["meetreeks_id"] == rij.meetreeks_id) & (keuze["model_type"] == rij.model_type)]
     gekozen = {r.tail: r for r in eigen.itertuples() if r.family}
     alleen_lezen = common.read_only()
+    uitleg.toon("herhaling", "Hoe lees ik de grafieken droog / nat?")
     for kolom, staart in zip(st.columns(2), ("dry", "wet")):
         with kolom:
             pick = gekozen.get(staart)
@@ -357,11 +361,13 @@ def _extremenplots(basis: str, rij) -> None:
     hoofd = [k for k in ("return_periods", "threshold") if plots[k]] or [next(k for k, p in plots.items() if p)]
     for k in hoofd:
         st.image(str(plots[k]), caption=PLOT_TITELS[k])
+        uitleg.toon(k)
     rest = [(k, p) for k, p in plots.items() if p and k not in hoofd]
     if rest:
         with st.expander("Meer plots: " + ", ".join(PLOT_TITELS[k].split(":")[0].lower() for k, _ in rest)):
             for k, p in rest:
                 st.image(str(p), caption=PLOT_TITELS[k])
+                st.markdown(uitleg.UITLEG.get(k, ""))  # an expander cannot hold another expander
 
 
 def _fitplots(basis: str, rij) -> None:
@@ -373,9 +379,11 @@ def _fitplots(basis: str, rij) -> None:
         return
     if resultaten is not None:
         st.image(str(resultaten), caption="ml.plots.results()")
+        uitleg.toon("results")
     if diagnostiek is not None:
         with st.expander("Diagnostiek van de residuen (ml.plots.diagnostics())"):
             st.image(str(diagnostiek), caption="ml.plots.diagnostics()")
+            st.markdown(uitleg.UITLEG["diagnostics"])
 
 
 AUTOMATISCH = "automatisch"
@@ -487,7 +495,7 @@ def _detail(basis: str, rij) -> None:
         _extremenplots(basis, rij)
         levels = _lees(basis, "return_levels", rij.meetreeks_id).data
         if levels.empty:
-            st.info("Nog geen extremenanalyse voor dit model: draai `run_extremes.py` met dezelfde `data_basis` "
+            st.info("Nog geen extremenanalyse voor dit model: draai `run_extremes.py` "
                     "(en, zonder live toegang, `export_results.py`).")
         else:
             levels = levels[levels["model_type"] == rij.model_type]
@@ -504,7 +512,7 @@ def _detail(basis: str, rij) -> None:
 
 def render_modellen() -> None:
     st.title("Pastas-modellen")
-    basis = _kies_basis("pa_basis")
+    basis = VALIDATED
     tabel = _overzicht(basis)
     if tabel is None:
         return
@@ -569,46 +577,3 @@ def render_modellen() -> None:
     st.query_params[MODEL_PARAM] = meetreeks_id
     rij = next(tabel[(tabel["meetreeks_id"] == meetreeks_id) & (tabel["model_type"] == model_type)].itertuples())
     _detail(basis, rij)
-
-
-def render_vergelijken() -> None:
-    st.title("Gevalideerd en ongevalideerd vergelijken")
-    st.caption("Dezelfde reeks, getraind op de ruwe bron en op de goedgekeurde uren (met correctie). "
-               "Een positief verschil: het gevalideerde model scoort hoger of geeft een hogere stand.")
-    metrics = {b: _lees(b, "fit_metrics") for b in DATA_BASES}
-    if any(m.data.empty for m in metrics.values()):
-        for b, m in metrics.items():
-            if m.data.empty:
-                st.info(f"Nog geen modellen voor {bron.BASIS_LABEL[b].lower()} · {_herkomst(m)}")
-        return
-    sleutel = ["meetreeks_id", "model_type"]
-    kol = ["evp", "r2", "rmse", "nobs"]
-    naast = metrics[VALIDATED].data[[*sleutel, *kol]].merge(
-        metrics[UNVALIDATED].data[[*sleutel, *kol]], on=sleutel, suffixes=("_gev", "_ongev"))
-    for k in ("evp", "r2", "rmse"):
-        naast[f"Δ {k}"] = naast[f"{k}_gev"] - naast[f"{k}_ongev"]
-
-    T = st.segmented_control("Herhalingstijd voor de standen", [10, 100], default=10, key="pa_vgl_T") or 10
-    for b, achter in ((VALIDATED, "gev"), (UNVALIDATED, "ongev")):
-        lv = _lees(b, "return_levels").data
-        if lv.empty:
-            continue
-        gekozen = results.chosen_levels(lv[lv["return_period"] == T], _keuze(b))
-        breed = gekozen.pivot_table(index=sleutel, columns="tail", values="level").add_prefix(f"T{T}_").add_suffix(
-            f"_{achter}").reset_index()
-        naast = naast.merge(breed, on=sleutel, how="left")
-    for staart in ("dry", "wet"):
-        a, b = f"T{T}_{staart}_gev", f"T{T}_{staart}_ongev"
-        if a in naast and b in naast:
-            naast[f"Δ T{T} {staart}"] = naast[a] - naast[b]
-
-    namen = _namen()
-    naast = naast.merge(namen[[c for c in ("meetreeks_id", "profielnaam", "code", "cs_naam") if c in namen]],
-                        on="meetreeks_id", how="left")
-    voor = [c for c in ("profielnaam", "code", "cs_naam", "model_type") if c in naast]
-    naast = naast[[*voor, *[c for c in naast if c not in voor and c != "meetreeks_id"], "meetreeks_id"]]
-    st.metric("Reeksen met beide modellen", len(naast))
-    st.dataframe(naast, hide_index=True, width="stretch", column_config={
-        c: st.column_config.NumberColumn(c, format="%.3f") for c in naast if c.startswith(("Δ", "r2", "rmse", "T"))})
-    st.download_button("Download als CSV", naast.to_csv(index=False).encode("utf-8"),
-                       file_name="pastas_gevalideerd_vs_ongevalideerd.csv", mime="text/csv")

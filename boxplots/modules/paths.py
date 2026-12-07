@@ -22,6 +22,10 @@ TBL_VALIDATIESTATUS = "gold_prd.hl_grondwaterpeilmeting.validatiestatus"
 TBL_VALIDATIERESULTAAT = "gold_prd.hl_grondwaterpeilmeting.validatieresultaat"
 TBL_MEETLOCATIE = "gold_prd.hl_cs_objecten.meetlocatie"
 
+# De gevalideerde metingen (goedgekeurde uren met correctie), geschreven door
+# data_validation/databricks_code/notebooks/03_validated_to_delta.py. Zelfde kolommen als `meting`.
+TBL_VALIDATED = "waterkeringbeheer_prd.jvanruitenbeek.validated_meting"
+
 # --- Mapnamen binnen de repo -----------------------------------------------
 INVOER_MAP = "input_data"
 STIX_MAP = "D-Stability"

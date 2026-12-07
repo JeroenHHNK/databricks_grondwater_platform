@@ -29,11 +29,10 @@
 # MAGIC Then commit and push `pastas/results_export/` from the Git folder UI and redeploy the
 # MAGIC app (or pull locally). Same route as the Boxplots export.
 # MAGIC
-# MAGIC `<prefix>` is `unvalid_pastas` or `valid_pastas`, from `data_basis`. Run once per basis.
+# MAGIC `<prefix>` is `valid_pastas`.
 
 # COMMAND ----------
 
-dbutils.widgets.dropdown("data_basis", "validated", ["unvalidated", "validated"], "Results of")
 dbutils.widgets.text("output_catalog", "waterkeringbeheer_prd", "Output catalog")
 dbutils.widgets.text("output_schema", "jvanruitenbeek", "Output schema")
 dbutils.widgets.text("model_types", "", "Model types to export (comma-separated; blank = model_settings.toml)")
@@ -68,7 +67,7 @@ if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from tarso_pipeline.fit import CANDIDATE_MODEL_TYPES  # noqa: E402
-from tarso_pipeline.paths import basis_volume, output_table  # noqa: E402
+from tarso_pipeline.paths import VALIDATED, basis_volume, output_table  # noqa: E402
 from tarso_pipeline.results import (  # noqa: E402
     EXPORT_FILES,
     export_dir,
@@ -77,7 +76,7 @@ from tarso_pipeline.results import (  # noqa: E402
     sync_plots,
 )
 
-BASIS = dbutils.widgets.get("data_basis")
+BASIS = VALIDATED  # models are trained on validated data only
 CATALOG = dbutils.widgets.get("output_catalog").strip()
 SCHEMA = dbutils.widgets.get("output_schema").strip()
 MODEL_TYPES = ([m.strip() for m in dbutils.widgets.get("model_types").split(",") if m.strip()]

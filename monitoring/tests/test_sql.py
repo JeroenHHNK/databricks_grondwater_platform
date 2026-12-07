@@ -44,7 +44,7 @@ def test_check_patterns_match_the_labels_the_pipeline_writes():
 
 
 def test_pastas_models_with_an_older_fit_metrics_table():
-    text = sql.pastas_models_sql("unvalid_pastas", {"fit_metrics": True}, "c", "s",
+    text = sql.pastas_models_sql("valid_pastas", {"fit_metrics": True}, "c", "s",
                                  fit_columns={"run_id", "meetreeks_id", "model_type", "success", "r2", "evp",
                                               "rmse", "aic", "t95_level0_days", "t95_level1_days"})
     assert "f.t95_days" not in text and "f.r2_holdout" not in text and "f.t95_level0_days" in text
@@ -57,6 +57,10 @@ def test_map_colours_cover_every_case():
     text = sql.pastas_series_sql("c.s.monitoring_pastas_models", "c.s.monitoring_series_status")
     for colour in (sql.KLEUR_GROEN, sql.KLEUR_GEEL, sql.KLEUR_ROOD, sql.KLEUR_GRIJS):
         assert f"'{colour}'" in text
+    for status in (sql.STATUS_NIET_GEVALIDEERD, sql.STATUS_GEEN_MODEL, sql.STATUS_MODEL_GOED,
+                   sql.STATUS_MODEL_AFGEKEURD):
+        assert f"'{status}'" in text
+    assert "unvalid" not in text
 
 
 def test_missing_rainfall_is_not_a_dry_week():

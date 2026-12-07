@@ -5,7 +5,7 @@ This project:
 2. Validates them, first with automated checks and then by a person in a review app.
 3. Writes the approved hours back to Databricks as a Delta table, `validated_meting`.
 
-The Pastas models (`data_basis=validated`) and the monitoring dashboard read that table. **The source is never touched**: `gold_prd` is read-only, and everything we write goes to `waterkeringbeheer_prd.jvanruitenbeek`.
+The Pastas models (they train on it only) and the monitoring dashboard read that table. **The source is never touched**: `gold_prd` is read-only, and everything we write goes to `waterkeringbeheer_prd.jvanruitenbeek`.
 
 ```
 gold_prd.hl_grondwaterpeilmeting (meting, meetreeks)  +  gold_prd.hl_cs_objecten.meetlocatie
@@ -142,7 +142,7 @@ The table is **overwritten** each run, because the stores already hold the compl
 | ② validate | laptop | `git pull`, run `local_validation/validate.ipynb` |
 | ③ review | laptop | review app, **Save**, then commit and push `input_output/output_repository/` |
 | ④ load | Databricks | pull, run `03_validated_to_delta` |
-| ⑤ use | Databricks | the Pastas notebooks with `data_basis=validated`; the monitoring job the next morning |
+| ⑤ use | Databricks | the Pastas notebooks; the monitoring job the next morning |
 
 ```bash
 git pull

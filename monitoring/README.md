@@ -23,7 +23,8 @@
    - the Pastas simulation, the filter bottom and the top of the well;
    - the last 30 days hourly, and its flags.
 4. **Pastas**
-   - two maps, unvalidated (R²) and validated (colours as below);
+   - a chart of every sensor series: not validated / validated without a model / validated with a model that passes / that fails (models train on validated data only);
+   - a map coloured as below;
    - every model type per validated series with its checks.
 
 Validated map:

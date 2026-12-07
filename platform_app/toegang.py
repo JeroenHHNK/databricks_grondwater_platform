@@ -28,9 +28,9 @@ SCHRIJFTEST_TABEL = "__app_schrijftest"
 
 BRON_TABELLEN: list[str] = [paths.TBL_METING, paths.TBL_MEETREEKS, paths.TBL_MEETLOCATIE]
 
-# The Pastas result tables the app reads (Pastas pages, Boxplots return levels), per data
-# basis; written by the pastas notebooks into the same schema (tarso_pipeline.paths).
-PASTAS_TABELLEN: list[str] = [f"{prefix}_{kind}" for prefix in ("unvalid_pastas", "valid_pastas")
+# The Pastas result tables the app reads (Pastas pages, Boxplots return levels); written by
+# the pastas notebooks into the same schema (tarso_pipeline.paths). Validated data only.
+PASTAS_TABELLEN: list[str] = [f"valid_pastas_{kind}"
                               for kind in ("fit_metrics", "model_checks", "simulations", "evt_selection",
                                            "return_levels")]
 

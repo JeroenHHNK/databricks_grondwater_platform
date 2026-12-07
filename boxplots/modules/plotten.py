@@ -105,6 +105,122 @@ SLIDER_SYNC_SCRIPT = f"""
 """
 
 
+# Koppelt de legenda van de tijdreeksplot (onder) aan de peilbuizen in de profielplot (boven):
+# zet je een reeks uit (klik) of laat je er één over (dubbelklik), dan verdwijnt die peilbuis
+# ook boven: de buis en het filter, en zijn punten in de boxplot, het gemiddelde, de mediaan,
+# de uitschieters en het dagelijkse meetpunt. De peilbuis staat in `meta` van de traces
+# (`peilbuis`: één peilbuis per trace; `peilbuis_per_punt`: per punt van een gedeelde trace)
+# en in de naam van de filtervormen (`peilbuis_<i>`). Lijnen over meerdere peilbuizen (de
+# freatische lijnen) blijven staan. De tijdslider herschrijft de y van het dagelijkse
+# meetpunt; die nieuwe waarden worden opgeslagen en opnieuw gefilterd.
+PEILBUIS_SYNC_SCRIPT = f"""
+<script>
+(function() {{
+    var profielDiv = document.getElementById("{PROFIEL_PLOT_DIV_ID}");
+    var tijdreeksDiv = document.getElementById("{TIJDREEKS_PLOT_DIV_ID}");
+    if (!profielDiv || !tijdreeksDiv || !profielDiv.data || !tijdreeksDiv.data) {{
+        return;
+    }}
+    var verborgen = {{}};
+    var origineel = {{}};      // trace-index -> {{x, y, pb}} van de gedeelde traces
+    var bezig = false;
+
+    // Plotly kan arrays als binaire data meegeven; de gedecodeerde staan in _fullData.
+    function lijst(i, sleutel) {{
+        var v = profielDiv.data[i][sleutel];
+        if (v && v.bdata !== undefined) {{
+            v = (profielDiv._fullData[i] || {{}})[sleutel];
+        }}
+        return v ? Array.prototype.slice.call(v) : [];
+    }}
+
+    profielDiv.data.forEach(function(trace, i) {{
+        if (trace.meta && trace.meta.peilbuis_per_punt) {{
+            origineel[i] = {{x: lijst(i, "x"), y: lijst(i, "y"), pb: trace.meta.peilbuis_per_punt}};
+        }}
+    }});
+
+    function leesVerborgen() {{
+        verborgen = {{}};
+        tijdreeksDiv.data.forEach(function(trace) {{
+            if (trace.meta && trace.meta.peilbuis !== undefined && trace.meta.peilbuis !== null
+                && (trace.visible === "legendonly" || trace.visible === false)) {{
+                verborgen[trace.meta.peilbuis] = true;
+            }}
+        }});
+    }}
+
+    function gefilterd(i) {{
+        var o = origineel[i], x = [], y = [];
+        for (var k = 0; k < o.pb.length; k++) {{
+            if (!verborgen[o.pb[k]]) {{
+                x.push(o.x[k]);
+                y.push(o.y[k]);
+            }}
+        }}
+        return {{x: x, y: y}};
+    }}
+
+    function pasToe() {{
+        var idx = [], zichtbaar = [], xs = [], ys = [], gedeeld = [];
+        profielDiv.data.forEach(function(trace, i) {{
+            if (trace.meta && trace.meta.peilbuis !== undefined && trace.meta.peilbuis !== null) {{
+                idx.push(i);
+                zichtbaar.push(!verborgen[trace.meta.peilbuis]);
+            }}
+        }});
+        Object.keys(origineel).forEach(function(i) {{
+            var f = gefilterd(i);
+            gedeeld.push(Number(i));
+            xs.push(f.x);
+            ys.push(f.y);
+        }});
+        var vormen = {{}};
+        (profielDiv.layout.shapes || []).forEach(function(vorm, j) {{
+            var m = /^peilbuis_(\\d+)$/.exec(vorm.name || "");
+            if (m) {{
+                vormen["shapes[" + j + "].visible"] = !verborgen[Number(m[1])];
+            }}
+        }});
+        bezig = true;
+        var stappen = [];
+        if (idx.length) {{ stappen.push(Plotly.restyle(profielDiv, {{visible: zichtbaar}}, idx)); }}
+        if (gedeeld.length) {{ stappen.push(Plotly.restyle(profielDiv, {{x: xs, y: ys}}, gedeeld)); }}
+        if (Object.keys(vormen).length) {{ stappen.push(Plotly.relayout(profielDiv, vormen)); }}
+        Promise.all(stappen).then(function() {{ bezig = false; }}, function() {{ bezig = false; }});
+    }}
+
+    // Na een klik of dubbelklik in de legenda van de tijdreeks.
+    tijdreeksDiv.on("plotly_restyle", function() {{
+        leesVerborgen();
+        pasToe();
+    }});
+
+    // De tijdslider zet de volledige y van het dagelijkse meetpunt terug: bewaar die en filter opnieuw.
+    profielDiv.on("plotly_restyle", function(gebeurtenis) {{
+        if (bezig || !gebeurtenis) {{
+            return;
+        }}
+        var wijziging = gebeurtenis[0] || {{}}, traces = gebeurtenis[1] || [];
+        if (!wijziging.y) {{
+            return;
+        }}
+        var opnieuw = false;
+        traces.forEach(function(i, n) {{
+            if (origineel[i]) {{
+                origineel[i].y = (Array.isArray(wijziging.y[0]) ? wijziging.y[n] : wijziging.y).slice();
+                opnieuw = true;
+            }}
+        }});
+        if (opnieuw && Object.keys(verborgen).length) {{
+            pasToe();
+        }}
+    }});
+}})();
+</script>
+"""
+
+
 def maak_tijdreeks_plot(
     pb_gegevens: DataFrame,
     profiel_naam: str,
@@ -137,6 +253,9 @@ def maak_tijdreeks_plot(
             go.Scatter(
                 x=serie.index, y=serie.values, mode="lines", name=label,
                 line=dict(color=kleur, width=2),
+                # Welke peilbuis (zelfde volgorde als in de profielplot): de legenda hier
+                # zet die peilbuis ook in de profielplot aan/uit (PEILBUIS_SYNC_SCRIPT).
+                meta={"peilbuis": i} if i < len(code_labels) else None,
             )
         )
 
@@ -279,6 +398,10 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
     # Bereid data voor voor een enkele Box trace
     alle_box_y = []
     alle_box_x = []
+    # Per punt de peilbuis (index), zodat de legenda van de tijdreeks die punten kan verbergen.
+    box_pb: list[int] = []
+    gem_pb: list[int] = []
+    uit_pb: list[int] = []
 
     for idx, (pos, data) in enumerate(zip(x_peilbuis, stijghoogtes)):
         if len(data) == 0:
@@ -287,6 +410,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
         # Voeg data samen voor de enkele Box trace
         alle_box_y.extend(data)
         alle_box_x.extend([pos] * len(data))
+        box_pb.extend([idx] * len(data))
 
         # Bereken statistieken voor andere traces (gemiddelde, mediaan, uitschieters)
         q1, q3 = np.percentile(data, [25, 75])
@@ -296,10 +420,12 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
 
         gem_x.append(pos)
         gem_y.append(float(np.mean(data)))
+        gem_pb.append(idx)
         med_x.append(pos)
         med_y.append(float(np.median(data)))
         uit_x.extend([pos] * len(uitschieters))
         uit_y.extend(uitschieters.tolist())
+        uit_pb.extend([idx] * len(uitschieters))
 
     # Voeg de enkele Box trace toe voor alle boxplots
     if alle_box_x and ONDERDELEN["boxplot"]:
@@ -315,6 +441,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                 boxmean=False,
                 width=3,
                 legendgroup="boxplot",
+                meta={"peilbuis_per_punt": box_pb},
             )
         )
 
@@ -333,6 +460,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                 ),
                 name="Uitschieters",
                 legendgroup="outliers",
+                meta={"peilbuis_per_punt": uit_pb},
                 showlegend=True,
             )
         )
@@ -349,6 +477,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
             ),
             name="Gemiddelde",
             legendgroup="gemiddelde",
+            meta={"peilbuis_per_punt": gem_pb},
         )
     )
     if ONDERDELEN["mediaan"]:
@@ -362,6 +491,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                 ),
                 name="Mediaan",
                 legendgroup="mediaan",
+                meta={"peilbuis_per_punt": gem_pb},
             )
         )
 
@@ -406,6 +536,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                             line=dict(color=buis_kleur, width=2, dash="solid"),
                             showlegend=False,
                             hoverinfo="none",
+                            meta={"peilbuis": len(x_peilbuis) + idx},
                         )
                     )
 
@@ -418,6 +549,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                             line=dict(color=buis_kleur, width=2, dash="solid"),
                             showlegend=False,
                             hoverinfo="none",
+                            meta={"peilbuis": len(x_peilbuis) + idx},
                         )
                     )
             else:
@@ -430,6 +562,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                         line=dict(color=buis_kleur, width=2, dash="solid"),
                         showlegend=False,
                         hoverinfo="none",
+                        meta={"peilbuis": len(x_peilbuis) + idx},
                     )
                 )
 
@@ -443,6 +576,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                 line=dict(color=buis_kleur, width=2, dash="solid"),
                 fillcolor=buis_kleur,
                 layer="above",
+                name=f"peilbuis_{len(x_peilbuis) + idx}",
             )
 
     # Nog diepere peilbuizen
@@ -488,6 +622,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                             line=dict(color=buis_kleur, width=2, dash="solid"),
                             showlegend=False,
                             hoverinfo="none",
+                            meta={"peilbuis": len(x_peilbuis) + len(x_peilbuis_A or []) + idx},
                         )
                     )
 
@@ -500,6 +635,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                             line=dict(color=buis_kleur, width=2, dash="solid"),
                             showlegend=False,
                             hoverinfo="none",
+                            meta={"peilbuis": len(x_peilbuis) + len(x_peilbuis_A or []) + idx},
                         )
                     )
             else:
@@ -511,6 +647,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                         line=dict(color=buis_kleur, width=2, dash="solid"),
                         showlegend=False,
                         hoverinfo="none",
+                        meta={"peilbuis": len(x_peilbuis) + len(x_peilbuis_A or []) + idx},
                     )
                 )
 
@@ -523,6 +660,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                 line=dict(color=buis_kleur, width=2, dash="solid"),
                 fillcolor=buis_kleur,
                 layer="above",
+                name=f"peilbuis_{len(x_peilbuis) + len(x_peilbuis_A or []) + idx}",
             )
 
     # Ondiepe peilbuizen
@@ -538,6 +676,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
                 line=dict(color=peilbuis_kleur(idx), width=2),
                 showlegend=False,
                 name="Bovenkant filter",
+                meta={"peilbuis": idx},
             )
         )
         figuur.add_shape(
@@ -549,6 +688,7 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
             line=dict(color=peilbuis_kleur(idx), width=2),
             fillcolor=peilbuis_kleur(idx),
             layer="above",
+            name=f"peilbuis_{idx}",
         )
 
     # Band van de laagste tot de hoogste gemeten stand rond de gemiddelde freatische lijn.
@@ -877,10 +1017,12 @@ def maak_profiel_plot(plot_data: dict, plot_config: dict):
 
     # --- Voeg traces toe voor de dagelijkse metingen die door de slider worden bijgewerkt ---
     figuur.add_trace(go.Scatter(
-            x=marker_x_waarden,
-            y=initiële_data.get("marker_y"),
+            # Lijsten, geen numpy: PEILBUIS_SYNC_SCRIPT leest en filtert x/y in de browser.
+            x=[float(v) for v in marker_x_waarden],
+            y=[None if not notna(v) else float(v) for v in initiële_data.get("marker_y", [])],
             mode="markers",
             name="Meetpunt (dagelijks)",
+            meta={"peilbuis_per_punt": list(range(len(marker_x_waarden)))},
             marker=dict(
                 color=LAATSTE_PUNT_KLEUR,
                 line=dict(color=LAATSTE_PUNT_RAND, width=1.2),

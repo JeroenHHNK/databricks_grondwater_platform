@@ -75,25 +75,23 @@ SOURCE_TABLE = "gold_prd.hl_grondwaterpeilmeting.meting"
 
 OUTPUT_CATALOG = "waterkeringbeheer_prd"
 OUTPUT_SCHEMA = "jvanruitenbeek"
-# --- validated vs. unvalidated: two identical sets of outputs -----------------
+# --- training data: validated only --------------------------------------------
 #
-# The pipeline trains on either the raw source (`unvalidated`) or on the hours a human
-# approved in the data validation review, with corrections applied (`validated`; written
-# by data_validation/databricks_code/notebooks/03_validated_to_delta.py). Both runs write
-# the same tables under their own prefix, so the two are compared row for row:
+# The pipeline trains on the hours a human approved in the data validation review, with
+# corrections applied (written by data_validation/databricks_code/notebooks/
+# 03_validated_to_delta.py). A model on unvalidated data cannot be relied on, so there is
+# no such run any more. Every output table takes the prefix ``valid_pastas``
+# (``valid_pastas_fit_metrics``, ``valid_pastas_model_checks``, ... TABLE_KINDS) and the
+# artefacts go to <volume>/valid_pastas/run_yy_mm_dd.
 #
-#   unvalid_pastas_fit_metrics   valid_pastas_fit_metrics
-#   unvalid_pastas_model_checks  valid_pastas_model_checks   ... (TABLE_KINDS)
-#
-# and their artefacts go to their own volume folder (<volume>/<prefix>/run_yy_mm_dd), so a
-# validated and an unvalidated run on the same day never overwrite each other's .pas files.
+# ``basis`` stays an argument of the functions below so the names keep their prefix; the
+# only accepted value is VALIDATED.
 
-UNVALIDATED = "unvalidated"
 VALIDATED = "validated"
-DATA_BASES = (UNVALIDATED, VALIDATED)
-TABLE_PREFIX = {UNVALIDATED: "unvalid_pastas", VALIDATED: "valid_pastas"}
+DATA_BASES = (VALIDATED,)
+TABLE_PREFIX = {VALIDATED: "valid_pastas"}
 VALIDATED_TABLE = f"{OUTPUT_CATALOG}.{OUTPUT_SCHEMA}.validated_meting"
-SOURCE_TABLES = {UNVALIDATED: SOURCE_TABLE, VALIDATED: VALIDATED_TABLE}
+SOURCE_TABLES = {VALIDATED: VALIDATED_TABLE}
 
 TABLE_KINDS = (
     "series_manifest",   # task 1: the work list
@@ -108,6 +106,7 @@ TABLE_KINDS = (
     "family_choice",     # the family a person picked per model and tail (from git)
     "model_selection",   # stage 2: per series x model type the stamp, runaway check and the pick
     "model_choice",      # the model a person picked per series, overruling the pick (from git)
+    "profile_return_levels",  # the chosen levels per well x cross section (dwarsprofiel)
 )
 
 
@@ -126,7 +125,7 @@ def output_table(basis: str, kind: str, catalog: str = OUTPUT_CATALOG,
 
 
 def source_table(basis: str) -> str:
-    """Where the heads come from: the raw source, or validated_meting (same columns)."""
+    """Where the heads come from: validated_meting (the source's columns, approved hours only)."""
     return SOURCE_TABLES[check_basis(basis)]
 
 

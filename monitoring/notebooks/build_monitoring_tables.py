@@ -105,7 +105,7 @@ print("validated_meting:", VALIDATED or "not there yet (every series counts as n
 
 PASTAS = {prefix: {kind: exists(f"{CATALOG}.{SCHEMA}.{prefix}_{kind}")
                    for kind in ("fit_metrics", "model_checks", "model_selection", "model_in_use")}
-          for prefix in ("valid_pastas", "unvalid_pastas")}
+          for prefix in ("valid_pastas",)}   # models are trained on validated data only
 print(PASTAS)
 
 
@@ -113,7 +113,7 @@ def fit_table(prefix: str) -> str | None:
     return f"{CATALOG}.{SCHEMA}.{prefix}_fit_metrics" if PASTAS[prefix]["fit_metrics"] else None
 
 
-write(spark.sql(sql.series_status_sql(AS_OF, fit_table("valid_pastas"), fit_table("unvalid_pastas"))),
+write(spark.sql(sql.series_status_sql(AS_OF, fit_table("valid_pastas"))),
       T["series_status"])
 display(spark.sql(f"""SELECT leverancier, status, count(*) AS reeksen, count_if(gematcht) AS gematcht
                       FROM {T['series_status']} WHERE NOT is_handwaarneming GROUP BY 1, 2 ORDER BY 1, 2"""))
@@ -191,6 +191,7 @@ if parts:
         models = models.unionByName(part)
     write(models, T["pastas_models"])
     write(spark.sql(sql.pastas_series_sql(T["pastas_models"], T["series_status"])), T["pastas_series"])
-    display(spark.sql(f"SELECT status_kleur, count(*) AS reeksen FROM {T['pastas_series']} GROUP BY 1 ORDER BY 1"))
+    display(spark.sql(f"SELECT model_status, status_kleur, count(*) AS reeksen FROM {T['pastas_series']} "
+                      "GROUP BY 1, 2 ORDER BY 1, 2"))
 else:
     print("No Pastas fit_metrics table yet; the Pastas tables are skipped.")

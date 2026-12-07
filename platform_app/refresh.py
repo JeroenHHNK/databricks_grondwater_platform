@@ -104,10 +104,10 @@ def _uitleg() -> None:
         )
     with st.expander("Pastas: model fits, return periods and the family pick"):
         st.markdown(
-            "1. In Databricks, run `pastas/notebooks/` with the widget `data_basis` = `unvalidated` or "
-            "`validated` (the latter reads `validated_meting`, so run `03_validated_to_delta` first): "
+            "1. In Databricks, run `03_validated_to_delta` first (the models train on `validated_meting` "
+            "only), then `pastas/notebooks/`: "
             "`ingestion/build_manifest` → `transformation/fit_pastas_models` → `transformation/run_extremes`. "
-            "They write `unvalid_pastas_*` or `valid_pastas_*` tables.\n"
+            "They write the `valid_pastas_*` tables.\n"
             "2. **Live:** with the warehouse set and `SELECT` on those tables (check below) the Pastas pages "
             "show a run as soon as it is written. **Export (until then):** run `analysis/export_results`, "
             "commit and push `pastas/results_export/`, deploy again.\n"

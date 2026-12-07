@@ -20,6 +20,7 @@ import re
 import shutil
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from tarso_pipeline.evt import EMPIRICAL_MAX_T
@@ -246,6 +247,48 @@ def write_family_choice(path: str | Path, choice: pd.DataFrame) -> None:
     tmp = path.with_suffix(".tmp")
     choice[FAMILY_CHOICE_COLUMNS].to_csv(tmp, index=False, encoding="utf-8-sig")
     tmp.replace(path)
+
+
+ANCHOR_T = (250, 500, 1000)
+
+
+def with_periods(levels: pd.DataFrame, periods, anchors=ANCHOR_T) -> pd.DataFrame:
+    """``levels`` plus ``gpd`` / ``exp`` rows at return periods the run did not compute (T=300).
+
+    Exact, not interpolated: per row group (series, tail, family, threshold) both families
+    are ``a + b * T**xi`` in T (exponential: ``a + b * ln T``, xi = 0), and three levels at
+    doubling periods (``anchors``) fix the curve: ``2**xi = (x1000 - x500) / (x500 - x250)``.
+    So a picked threshold off the default works too, without the fitted parameters. A flat
+    curve stays flat; a group missing an anchor gets NaN. Periods already present are left
+    alone.
+    """
+    t0, t1, t2 = anchors
+    if t1 * t1 != t0 * t2:
+        raise ValueError(f"anchors must double: {anchors}")
+    new = [int(t) for t in periods if int(t) not in set(pd.to_numeric(levels["return_period"]).astype(int))]
+    fam = levels[levels["family"].isin(PICKABLE)]
+    if not new or fam.empty:
+        return levels
+    keys = [c for c in fam.columns if c not in ("return_period", "level")]
+    wide = (fam.assign(return_period=pd.to_numeric(fam["return_period"]).astype(int))
+            .set_index(keys + ["return_period"])["level"].astype(float).unstack())
+    if not set(anchors) <= set(wide.columns):
+        return levels
+    x0, x1, x2 = wide[t0], wide[t1], wide[t2]
+    d1, d2 = x1 - x0, x2 - x1
+    flat = (d1.abs() < 1e-6) & (d2.abs() < 1e-6)  # micrometres: float noise on a flat curve
+    with np.errstate(divide="ignore", invalid="ignore"):
+        xi = np.log(d2 / d1) / np.log(t1 / t0)
+        rows = []
+        for period in new:
+            r = period / t0
+            curved = x0 + d1 * (r ** xi - 1) / ((t1 / t0) ** xi - 1)
+            straight = x0 + d1 * np.log(r) / np.log(t1 / t0)
+            level = np.where(flat, x0, np.where(np.abs(xi) < 1e-9, straight, curved))
+            rows.append(pd.DataFrame({"return_period": period, "level": level}, index=wide.index))
+    added = pd.concat(rows).reset_index()
+    added["level"] = added["level"].where(np.isfinite(added["level"]))
+    return pd.concat([levels, added[levels.columns]], ignore_index=True)
 
 
 def chosen_levels(levels: pd.DataFrame, choice: pd.DataFrame,
